@@ -1,0 +1,33 @@
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+
+# Personal workspace settings
+AGENTS.md
+AGENT.md
+.vscode/
+.idea/
+
+# Python environments and generated files
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+dist/
+build/
+*.egg-info/
+
+# Local reports and extracted data
+*.pdf
+/reports/
+/*.report.json
+
+# Embedding databases and SQLite sidecar files
+*.sqlite3
+*.sqlite3-*

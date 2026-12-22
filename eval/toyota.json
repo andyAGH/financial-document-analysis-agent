@@ -1,0 +1,50 @@
+[
+  {
+    "question": "What was Toyota's consolidated operating income in FY2026, in billion yen?",
+    "reference": "FY2026 operating income was 3,766.2 billion yen.",
+    "relevant": [
+      "toyota_2026_4q_summary_en.pdf:p6:c2",
+      "toyota_2026_4q_summary_en.pdf:p30:c2",
+      "toyota_2026_4q_summary_en.pdf:p2:c1",
+      "toyota_2026_4q_summary_en.pdf:p2:c2",
+      "toyota_2026_4q_summary_en.pdf:p13:c1",
+      "toyota_2026_4q_summary_en.pdf:p18:c1",
+      "toyota_2026_4q_summary_en.pdf:p24:c1",
+      "toyota_2026_4q_summary_en.pdf:p24:c2"
+    ]
+  },
+  {
+    "question": "What were Toyota's consolidated sales revenues for FY2025 in billion yen?",
+    "reference": "FY2025 sales revenues were 48,036.7 billion yen.",
+    "relevant": [
+      "toyota_2025_4q_summary_en.pdf:p6:c2",
+      "toyota_2025_4q_summary_en.pdf:p29:c1",
+      "toyota_2026_4q_summary_en.pdf:p30:c1",
+      "toyota_2025_4q_summary_en.pdf:p2:c1",
+      "toyota_2025_4q_summary_en.pdf:p2:c2",
+      "toyota_2025_4q_summary_en.pdf:p13:c1",
+      "toyota_2025_4q_summary_en.pdf:p18:c1",
+      "toyota_2025_4q_summary_en.pdf:p24:c1",
+      "toyota_2025_4q_summary_en.pdf:p25:c1",
+      "toyota_2026_4q_summary_en.pdf:p2:c2",
+      "toyota_2026_4q_summary_en.pdf:p13:c1",
+      "toyota_2026_4q_summary_en.pdf:p17:c1",
+      "toyota_2026_4q_summary_en.pdf:p17:c2",
+      "toyota_2026_4q_summary_en.pdf:p24:c1",
+      "toyota_2026_4q_summary_en.pdf:p25:c1"
+    ]
+  },
+  {
+    "question": "How did Toyota's overseas vehicle unit sales change in FY2026 compared with FY2025?",
+    "reference": "Sales increased by 142 thousand units (1.9%) to 7,513 thousand units.",
+    "relevant": [
+      "toyota_2026_4q_summary_en.pdf:p6:c1",
+      "toyota_2026_4q_summary_en.pdf:p6:c2"
+    ]
+  },
+  {
+    "question": "What was Microsoft's operating income in FY2026?",
+    "reference": null,
+    "relevant": []
+  }
+]

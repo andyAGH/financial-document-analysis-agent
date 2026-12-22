@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "financial-research-ai"
+version = "0.1.0"
+description = "Research financial reports with traceable source evidence."
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = ["openai>=2.54,<3", "pypdf>=6.1,<7"]
+
+[project.scripts]
+financial-research-ai = "financial_research_ai.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
