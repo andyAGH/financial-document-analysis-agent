@@ -27,33 +27,57 @@ Both pipelines support keyword search (BM25), semantic search and hybrid search.
 
 Python checks that citation IDs refer to retrieved passages. Review the cited pages to verify the claims.
 
-## Try it locally
+## Run either pipeline
 
-From the repository root in PowerShell, use Python 3.14 to install the SDK pipeline and run the tests. No API key or PDF is needed for this step.
+Use PowerShell from the repository root with Python 3.14. Place the two public Toyota financial summaries in `reports/` under the filenames below. The PDFs are not bundled. Set `OPENAI_API_KEY` in your environment. Embedding, answering and evaluation send data to OpenAI and incur charges.
+
+```powershell
+$pdfs = @("reports/toyota_2025_4q_summary_en.pdf", "reports/toyota_2026_4q_summary_en.pdf")
+$q = "How much less cash did Toyota use for investing activities in FY2026 than in FY2025?"
+```
+
+### Python with OpenAI SDK and SQLite
 
 ```powershell
 py -3.14 -m venv .venv
-$python = ".\.venv\Scripts\python.exe"
-& $python -m pip install -e .
-& $python -m unittest discover -s tests
+$sdk = ".\.venv\Scripts\python.exe"
+& $sdk -m pip install -e .
+& $sdk -m financial_research_ai chunk @pdfs --output reports/toyota_chunks.json
+& $sdk -m financial_research_ai embed reports/toyota_chunks.json
+& $sdk -m financial_research_ai ask $q --mode hybrid
 ```
 
-Save a public, text-based PDF as `reports/annual.pdf`. Preview it and split it into searchable passages locally.
+### LangChain with ChromaDB
 
 ```powershell
-& $python -m financial_research_ai read reports/annual.pdf
-& $python -m financial_research_ai chunk reports/annual.pdf --output reports/annual.json
+py -3.14 -m venv .venv-langchain
+$lc = ".\.venv-langchain\Scripts\python.exe"
+& $lc -m pip install -e ".[langchain]"
+& $lc -m financial_research_ai.langchain_rag embed @pdfs
+& $lc -m financial_research_ai.langchain_rag ask $q --mode hybrid
 ```
 
-Set `OPENAI_API_KEY` in your environment. The next commands send report text and your question to OpenAI and incur API charges. Build the index once, then reuse it for new questions.
+Build each index once. For subsequent questions, change `$q` and repeat the `ask` line. Replace `ask` with `search` to inspect the passages. Both pipelines support `vector`, `bm25`, `hybrid` and `rerank`.
+
+## Evaluation summary
+
+**SDK hybrid answered all 13 answerable questions correctly** and averaged 2.65 seconds per response. Reranking improved retrieval recall for both pipelines but added no correct answers over hybrid in this run.
+
+| Pipeline | Mode | Correct | Recall@5 | Mean time | Est. cost |
+|---|---|---:|---:|---:|---:|
+| SDK | Vector | 12/13 | 85.7% | 2.65 s | $0.0519 |
+| SDK | Hybrid | 13/13 | 84.5% | 2.65 s | $0.0491 |
+| SDK | Rerank | 13/13 | 85.7% | 7.44 s | $0.1417 |
+| LangChain | Vector | 10/13 | 81.3% | 2.69 s | $0.0419 |
+| LangChain | Hybrid | 12/13 | 78.8% | 2.48 s | $0.0416 |
+| LangChain | Rerank | 12/13 | 86.4% | 7.05 s | $0.1193 |
+
+All six configurations declined the three unanswerable questions. GPT graded the answers once. Recall@5 measures the share of labeled pages found in the first five passages. Costs cover all 16 questions per row and exclude grading.
+
+With both indexes built, compare the pipelines in hybrid mode using one command.
 
 ```powershell
-& $python -m financial_research_ai embed reports/annual.json
-& $python -m financial_research_ai ask "How did operating income change?" --db reports/annual.sqlite3 --mode hybrid
+& $lc -m financial_research_ai.langchain_rag evaluate --mode hybrid --top-k 5
 ```
 
-## What the benchmark found
-
-On two Toyota reports, **SDK hybrid search and SDK reranking both answered 13 of 13 questions correctly** and declined all three unanswerable questions. Hybrid averaged 2.65 seconds per response versus 7.44 seconds with reranking. A model graded the answers in this small, single-run comparison.
-
-[All six benchmark results](eval/RESULTS.md) · [All 14 commands](GUIDE.md#command-reference) · [LangChain setup](GUIDE.md#optional-langchain-pipeline) · [Reproduce the benchmark](GUIDE.md#full-comparison-across-six-configurations)
+[Full results](eval/RESULTS.md) · [All 14 commands](GUIDE.md#command-reference) · [Run all six configurations](GUIDE.md#full-comparison-across-six-configurations)
