@@ -1,4 +1,6 @@
-# Financial Research AI
+# Financial Document Analysis Agent
+
+[GitHub repository](https://github.com/andyAGH/financial-document-analysis-agent) · [Command guide](GUIDE.md)
 
 Ask a question about a financial report and get an answer with PDF page citations. Use `search` to inspect the passages behind an answer or `evaluate` to compare how well two Python pipelines find and use evidence.
 
