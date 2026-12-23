@@ -1,6 +1,6 @@
 # Financial Document Analysis Agent
 
-[GitHub repository](https://github.com/andyAGH/financial-document-analysis-agent) · [Command guide](GUIDE.md)
+[GitHub repository](https://github.com/andyAGH/financial-document-analysis-agent) · [Quick start](#run-either-pipeline) | [Documentation](#documentation)
 
 Ask a question about a financial report and get an answer with PDF page citations. Use `search` to inspect the passages behind an answer or `evaluate` to compare how well two Python pipelines find and use evidence.
 
@@ -10,7 +10,15 @@ Ask a question about a financial report and get an answer with PDF page citation
 >
 > *Toyota FY2026 financial summary, PDF page 8.*
 
-See [GUIDE.md](GUIDE.md) for setup instructions, all 14 commands and worked examples.
+## Documentation
+
+| Reference | What you will find |
+|---|---|
+| [Command guide](GUIDE.md) | Installation, commands, options and offline tests |
+| [LangGraph workflow](WORKFLOW.md) | Generated diagram of the research graph and its decisions |
+| [Execution paths](EXECUTION_PATHS.md) | Four simulated runs showing successful answers, retries and stop conditions |
+| [LangGraph lessons](LESSONS.md) | Walkthroughs of state, nodes, routing, retries and visualisation |
+| [Benchmark results](eval/RESULTS.md) | Retrieval quality, answer accuracy and latency across six configurations |
 
 ## How it works
 
@@ -63,7 +71,20 @@ $lc = ".\.venv-langchain\Scripts\python.exe"
 
 Build each index once. For subsequent questions, change `$q` and repeat the `ask` line. Replace `ask` with `search` to inspect the passages. Both pipelines support `vector`, `bm25`, `hybrid` and `rerank`.
 
+### LangGraph with evidence checks
+
+Reuse the LangChain environment and ChromaDB index. LangGraph checks whether the passages cover the question. If evidence is missing, it can rewrite the search query and retry once by default. It keeps the original question and combines distinct passages across attempts. If evidence remains insufficient, it skips answer generation.
+
+```powershell
+& $lc -m financial_research_ai.agentic ask $q --mode hybrid --max-retries 1 --trace
+& $lc -m financial_research_ai.agentic graph
+```
+
+The first command shows the path taken and incurs API charges. The second prints the full Mermaid diagram offline.
+
 ## Evaluation summary
+
+The benchmark covers the SDK and LangChain pipelines. It excludes the LangGraph evidence checks and retries.
 
 **SDK hybrid answered all 13 answerable questions correctly** and averaged 2.65 seconds per response. Reranking improved retrieval recall for both pipelines but added no correct answers over hybrid in this run.
 
@@ -84,4 +105,4 @@ With both indexes built, compare the pipelines in hybrid mode using one command.
 & $lc -m financial_research_ai.langchain_rag evaluate --mode hybrid --top-k 5
 ```
 
-[Full results](eval/RESULTS.md) · [All 14 commands](GUIDE.md#command-reference) · [Run all six configurations](GUIDE.md#full-comparison-across-six-configurations)
+[Run all six configurations](GUIDE.md#full-comparison-across-six-configurations)

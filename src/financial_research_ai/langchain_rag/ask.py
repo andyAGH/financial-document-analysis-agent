@@ -111,7 +111,7 @@ def generation_cost(message):
     return None
 
 
-def show_usage(question, message, mode="vector", ranking=None):
+def show_usage(question, message, mode="vector", ranking=None, assessment=None):
     tokens = 0 if mode == "bm25" else token_count(question)
     embedding = tokens * PRICE_PER_MILLION / 1_000_000
     print(f"Embedding: {tokens} tokens | Estimated ${embedding:.8f} USD")
@@ -120,6 +120,15 @@ def show_usage(question, message, mode="vector", ranking=None):
         if ranking.rerank_cost is not None:
             print(f"Estimated reranking: ${ranking.rerank_cost:.8f} USD")
         embedding = ranking.cost
+    if assessment is not None:
+        check_cost = generation_cost(assessment)
+        if check_cost is not None:
+            print(f"Estimated evidence check: ${check_cost:.8f} USD")
+        embedding = embedding + check_cost if embedding is not None and check_cost is not None else None
+    if message is None:
+        print("Answer generation skipped.")
+        print(f"Estimated total: ${embedding:.8f} USD" if embedding is not None else "Estimated total unavailable.")
+        return
     cost = generation_cost(message)
     if message.usage_metadata:
         counts = SimpleNamespace(**message.usage_metadata)
