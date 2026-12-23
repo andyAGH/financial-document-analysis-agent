@@ -10,9 +10,9 @@ from time import perf_counter
 from openai import OpenAI
 
 from .ask import MODEL, generate
-from .embeddings import MODEL as EMBED_MODEL, PRICE_PER_MILLION
+from .embeddings import MODEL as EMBED_MODEL
 from .pricing import estimate_usd
-from .search import search
+from .rerank import MODEL as RERANK_MODEL, retrieve
 
 
 def retrieval_metrics(ids, relevant):
@@ -84,23 +84,30 @@ def grade(client, case, statements, hits):
     return json.loads(result.output_text), response_cost(result)
 
 
-def run_case(client, database, case, k, retrieval_only):
+def run_case(client, database, case, k, retrieval_only, mode="vector"):
     start = perf_counter()
     question = case["question"]
-    hits, tokens = search(client, database, question, k)
+    result = retrieve(client, database, question, k, mode)
+    hits = result.hits
     ids = [hit.chunk_id for hit in hits]
     metrics = retrieval_metrics(ids, case["relevant"])
-    cost = tokens * PRICE_PER_MILLION / 1_000_000
+    cost = result.cost
     row = {**case, "retrieved": ids, "metrics": metrics, "judge_usd": 0,
            "retrieval_seconds": perf_counter() - start}
-    if not retrieval_only:
+    if mode == "rerank":
+        row.update(candidates=result.candidates, rerank_seconds=result.rerank_seconds,
+                   rerank_usd=float(result.rerank_cost) if result.rerank_cost is not None else None)
+    if not retrieval_only and hits:
         response, answer, row["answer"] = generate(client, question, hits)
         generation = response_cost(response)
-        cost = cost + generation if generation is not None else None
+        cost = cost + generation if generation is not None and cost is not None else None
     row["app_seconds"] = perf_counter() - start
     row["app_usd"] = float(cost) if cost is not None else None
     if retrieval_only:
         return row
+    if not hits:
+        answer = {"statements": []}
+        row["answer"] = "No matching passages."
     statements = answer["statements"]
     if not case["relevant"]:
         metrics["abstention"] = int(not statements)
@@ -127,14 +134,18 @@ def summarize(rows):
             summary[key] = {"mean": round(mean(values), 4), "n": len(values)}
     for key in ("app_seconds", "retrieval_seconds"):
         summary[key] = round(mean(r[key] for r in rows), 3)
-    for key in ("app_usd", "judge_usd"):
+    costs_to_sum = ["app_usd", "judge_usd"]
+    if "rerank_seconds" in rows[0]:
+        summary["rerank_seconds"] = round(mean(r["rerank_seconds"] for r in rows), 3)
+        costs_to_sum.append("rerank_usd")
+    for key in costs_to_sum:
         costs = [r[key] for r in rows]
         summary[key] = None if None in costs else round(sum(costs), 8)
     return summary
 
 
 def evaluate(client: OpenAI, database: Path, cases_path: Path, k: int,
-             retrieval_only: bool, output: Path | None):
+             retrieval_only: bool, output: Path | None, mode="vector"):
     cases = load_cases(cases_path, database)
     if output and (output.exists() or not output.parent.is_dir()):
         raise ValueError("Choose a new output file in an existing directory.")
@@ -143,16 +154,17 @@ def evaluate(client: OpenAI, database: Path, cases_path: Path, k: int,
         if retrieval_only and not case["relevant"]:
             continue
         print(case["question"], flush=True)
-        row = run_case(client, database, case, k, retrieval_only)
+        row = run_case(client, database, case, k, retrieval_only, mode)
         rows.append(row)
         print(row["metrics"], row.get("reason", ""), flush=True)
     if not rows:
         raise ValueError("No labeled retrieval cases.")
     summary = summarize(rows)
-    print(f"Top-{k} | means and sample counts | mean seconds | total estimated USD")
+    print(f"{mode} Top-{k} | means and sample counts | mean seconds | total estimated USD")
     print(json.dumps(summary, indent=2))
     if output:
         with output.open("x", encoding="utf-8") as file:
-            json.dump({"top_k": k, "embedding_model": EMBED_MODEL,
+            json.dump({"mode": mode, "top_k": k, "embedding_model": None if mode == "bm25" else EMBED_MODEL,
+                       "reranker": RERANK_MODEL if mode == "rerank" else None,
                        "answer_and_judge_model": None if retrieval_only else MODEL,
                        "summary": summary, "results": rows}, file, ensure_ascii=False, indent=2)

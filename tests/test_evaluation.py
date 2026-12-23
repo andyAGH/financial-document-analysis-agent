@@ -27,14 +27,14 @@ class EvaluationTests(unittest.TestCase):
         self.assertIsNone(summary["judge_usd"])
 
     @patch("financial_research_ai.evaluation.generate")
-    @patch("financial_research_ai.evaluation.search", return_value=([Mock(chunk_id="x")], 10))
+    @patch("financial_research_ai.rerank.search", return_value=([Mock(chunk_id="x")], 10))
     def test_retrieval_only(self, search, generate):
         row = run_case(Mock(), None, dict(question="Q", relevant=["x"]), 1, True)
         self.assertEqual(row["metrics"]["precision"], 1)
         generate.assert_not_called()
 
     @patch("financial_research_ai.evaluation.generate")
-    @patch("financial_research_ai.evaluation.search", return_value=([Mock(chunk_id="x")], 10))
+    @patch("financial_research_ai.rerank.search", return_value=([Mock(chunk_id="x")], 10))
     def test_abstention(self, search, generate):
         generate.return_value = Mock(usage=None), {"statements": []}, "No evidence."
         for labels, metric, expected in [([], "abstention", 1), (["x"], "correct", 0)]:

@@ -29,15 +29,16 @@ def main() -> None:
     embed_cmd.add_argument("chunks", type=Path)
     embed_cmd.add_argument("--db", type=Path, help="SQLite path (defaults to input with .sqlite3)")
     embed_cmd.add_argument("--prompt-key", action="store_true", help="Read a key privately")
-    find = commands.add_parser("search", help="Rank local passages by cosine similarity")
+    find = commands.add_parser("search", help="Rank passages using the selected retrieval mode")
     ask_cmd = commands.add_parser("ask", help="Send retrieved passages to GPT for a cited answer")
     evaluate = commands.add_parser("evaluate", help="Run the Toyota RAG benchmark")
     evaluate.add_argument("--cases", type=Path, default=Path("eval/toyota.json"))
     evaluate.add_argument("--output", type=Path, help="New JSON results file")
-    evaluate.add_argument("--retrieval-only", action="store_true", help="Skip GPT calls")
+    evaluate.add_argument("--retrieval-only", action="store_true", help="Skip answers and grading. Rerank still calls GPT")
     for command in (find, ask_cmd):
         command.add_argument("question")
     for command in (find, ask_cmd, evaluate):
+        command.add_argument("--mode", choices=("vector", "bm25", "hybrid", "rerank"), default="vector")
         command.add_argument("--top-k", type=int, default=5, help="Maximum passages (default 5)")
         command.add_argument("--db", type=Path, default=Path("reports/toyota_chunks.sqlite3"))
         command.add_argument("--prompt-key", action="store_true", help="Read a key privately")
@@ -64,6 +65,25 @@ def main() -> None:
             parser.exit(1, f"Report error: {error}\n")
         return
 
+    import sqlite3
+    if args.command == "evaluate" and args.mode == "bm25" and args.retrieval_only:
+        from .evaluation import evaluate
+
+        try:
+            evaluate(None, args.db, args.cases, args.top_k, True, args.output, args.mode)
+        except (ValueError, OSError, sqlite3.Error) as error:
+            parser.exit(1, f"Data error: {error}\n")
+        return
+
+    if args.command == "search" and args.mode == "bm25":
+        from .rerank import show_search
+
+        try:
+            show_search(None, args.db, args.question, args.top_k, args.mode)
+        except (ValueError, OSError, sqlite3.Error) as error:
+            parser.exit(1, f"Data error: {error}\n")
+        return
+
     key = (getpass("OpenAI API key: ") if args.prompt_key else os.getenv("OPENAI_API_KEY", "")).strip()
     if not key:
         parser.error("Set OPENAI_API_KEY or use --prompt-key.")
@@ -74,23 +94,22 @@ def main() -> None:
     from .errors import describe_error
     from .pricing import estimate_usd
 
-    import sqlite3
     try:
         with OpenAI(api_key=key, timeout=60, max_retries=0) as client:
             if args.command == "evaluate":
                 from .evaluation import evaluate
 
-                evaluate(client, args.db, args.cases, args.top_k, args.retrieval_only, args.output)
+                evaluate(client, args.db, args.cases, args.top_k, args.retrieval_only, args.output, args.mode)
                 return
             if args.command == "ask":
                 from .ask import ask
 
-                ask(client, args.db, args.question, args.top_k)
+                ask(client, args.db, args.question, args.top_k, args.mode)
                 return
             if args.command == "search":
-                from .search import show_search
+                from .rerank import show_search
 
-                show_search(client, args.db, args.question, args.top_k)
+                show_search(client, args.db, args.question, args.top_k, args.mode)
                 return
             if args.command == "embed":
                 from .embeddings import embed

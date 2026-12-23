@@ -5,9 +5,9 @@ from pathlib import Path
 
 from openai import OpenAI
 
-from .embeddings import PRICE_PER_MILLION
+from .rerank import retrieve
 from .pricing import estimate_usd
-from .search import Hit, search
+from .search import Hit
 
 MODEL = "gpt-6.1-terra"
 INSTRUCTIONS = """Answer the question using only the supplied passages.
@@ -72,17 +72,20 @@ def generate(client: OpenAI, question: str, hits: list[Hit]):
     return response, answer, render_answer(answer, hits)
 
 
-def ask(client: OpenAI, database: Path, question: str, top_k: int) -> None:
-    hits, tokens = search(client, database, question, top_k)
-    embedding_cost = tokens * PRICE_PER_MILLION / 1_000_000
-    print(f"Retrieved {len(hits)} passages | {tokens} embedding tokens | ${embedding_cost:.8f}")
+def ask(client: OpenAI, database: Path, question: str, top_k: int, mode: str = "vector") -> None:
+    result = retrieve(client, database, question, top_k, mode)
+    hits = result.hits
+    if not hits:
+        print("No matching passages. No answer generated.")
+        return
+    print(f"Retrieved {len(hits)} passages | {result.describe()}")
     response, _, rendered = generate(client, question, hits)
     usage = response.usage
     cost = estimate_usd(response.model or MODEL, usage) if usage else None
     if usage:
         print(f"{response.model or MODEL} | {usage.input_tokens} input, {usage.output_tokens} output")
-    if cost is not None:
-        print(f"Estimated total: ${cost + embedding_cost:.8f} USD")
+    if cost is not None and result.cost is not None:
+        print(f"Estimated total: ${cost + result.cost:.8f} USD")
     else:
         print("Estimated total unavailable.")
     print(rendered)

@@ -1,6 +1,5 @@
 """Exact Top-K retrieval over the local SQLite collection."""
 
-import heapq
 import json
 import sqlite3
 from contextlib import closing
@@ -9,7 +8,8 @@ from pathlib import Path
 
 from openai import OpenAI
 
-from .embeddings import MODEL, PRICE_PER_MILLION, VECTOR
+from .embeddings import MODEL, VECTOR
+from .ranking import bm25, fuse, ranked
 from .similarity import cosine_similarity
 
 
@@ -22,42 +22,45 @@ class Hit:
     text: str
 
 
-def search(client: OpenAI, database: Path, question: str, top_k: int) -> tuple[list[Hit], int]:
+def search(client: OpenAI | None, database: Path, question: str, top_k: int, mode: str = "vector",
+           *, shortlist: bool = False) -> tuple[list[Hit], int]:
     if not question.strip() or top_k < 1:
         raise ValueError("Provide a question and a positive --top-k.")
     if not database.is_file():
         raise ValueError(f"Missing database {database}. Run embed first or specify --db.")
     uri = database.resolve().as_uri() + "?mode=ro"
     with closing(sqlite3.connect(uri, uri=True)) as db:
-        groups = db.execute("SELECT DISTINCT model, length(vector) FROM embeddings").fetchall()
-        if not groups:
-            raise ValueError("No embeddings found. Run embed first.")
-        if groups != [(MODEL, VECTOR.size)]:
-            raise ValueError(f"Expected {MODEL} vectors of {VECTOR.size} bytes.")
-
-        result = client.embeddings.create(model=MODEL, input=question.strip(), encoding_format="float")
-        query = result.data[0].embedding
-        rows = db.execute("SELECT chunk_id, source, page, chunk_json, vector FROM embeddings")
-        scored = (
-            (cosine_similarity(query, VECTOR.unpack(blob)), key, source, page, raw)
-            for key, source, page, raw, blob in rows
-        )
-        # Ascending negative score gives highest similarity first. IDs break ties.
-        best = heapq.nsmallest(top_k, scored, key=lambda row: (-row[0], row[1]))
-        hits = []
-        for score, key, source, page, raw in best:
+        if mode not in {"vector", "bm25", "hybrid"}:
+            raise ValueError("Unknown retrieval mode.")
+        docs, metadata, vectors = {}, {}, {}
+        for key, source, page, raw, model, blob in db.execute(
+            "SELECT chunk_id, source, page, chunk_json, model, vector FROM embeddings"
+        ):
             chunk = json.loads(raw)
             if not isinstance(chunk, dict) or not isinstance(chunk.get("text"), str):
                 raise ValueError(f"Missing text in {key}.")
-            hits.append(Hit(score, key, source, page, chunk["text"]))
-        return hits, result.usage.total_tokens
+            docs[key] = chunk["text"]
+            metadata[key] = (source, page)
+            if mode != "bm25":
+                if model != MODEL or not isinstance(blob, bytes) or len(blob) != VECTOR.size:
+                    raise ValueError(f"Expected {MODEL} vectors of {VECTOR.size} bytes.")
+                vectors[key] = blob
+        if not docs:
+            raise ValueError("No embeddings found. Run embed first.")
 
-
-def show_search(client: OpenAI, database: Path, question: str, top_k: int) -> None:
-    hits, tokens = search(client, database, question, top_k)
-    cost = tokens * PRICE_PER_MILLION / 1_000_000
-    print(f"{MODEL} | {tokens} query tokens | Estimated cost: ${cost:.8f} USD")
-    for rank, hit in enumerate(hits, 1):
-        print(f"\n#{rank} | cosine {hit.score:.4f} | {hit.source} | PDF page {hit.page}")
-        print(f"Chunk: {hit.chunk_id}")
-        print(hit.text)
+    tokens = 0
+    lexical = bm25(question, docs) if mode != "vector" else {}
+    scores = lexical
+    if mode != "bm25":
+        if client is None:
+            raise ValueError("Vector search requires an OpenAI client.")
+        result = client.embeddings.create(model=MODEL, input=question.strip(), encoding_format="float")
+        tokens = result.usage.total_tokens
+        query = result.data[0].embedding
+        scores = {key: cosine_similarity(query, VECTOR.unpack(blob)) for key, blob in vectors.items()}
+        if mode == "hybrid":
+            depth = max(10, 2 * top_k)
+            scores = fuse(ranked(scores, depth), ranked(lexical, depth))
+    limit = max(10, 2 * top_k) if shortlist else top_k
+    hits = [Hit(scores[key], key, *metadata[key], docs[key]) for key in ranked(scores, limit)]
+    return hits, tokens

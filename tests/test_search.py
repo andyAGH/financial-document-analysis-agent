@@ -61,3 +61,23 @@ class SearchTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             search(self.client, self.path, "sales", 1)
         self.client.embeddings.create.assert_not_called()
+
+    def test_lexical_without_client(self):
+        hits, tokens = search(None, self.path, "sales", 2, "bm25")
+        self.assertEqual([h.chunk_id for h in hits], ["a", "b"])
+        self.assertEqual(tokens, 0)
+        self.assertEqual(search(None, self.path, "missing", 5, "bm25"), ([], 0))
+
+    def test_hybrid_one_call_and_fallback(self):
+        hits, tokens = search(self.client, self.path, "missing", 2, "hybrid")
+        self.assertEqual([h.chunk_id for h in hits], ["a", "b"])
+        self.assertAlmostEqual(hits[0].score, 1/61)
+        self.client.embeddings.create.assert_called_once()
+
+    def test_keyword_match_promotes_lower_vector_hit(self):
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("UPDATE embeddings SET chunk_json=? WHERE chunk_id='c'",
+                       ('{"text":"tariffs"}',))
+        hits, _ = search(self.client, self.path, "tariffs", 1, "hybrid")
+        self.assertEqual(hits[0].chunk_id, "c")
+        self.assertAlmostEqual(hits[0].score, 1/63 + 1/61)

@@ -35,7 +35,7 @@ class AnswerTests(unittest.TestCase):
             with self.subTest(ids=ids), self.assertRaises(ValueError):
                 render_answer({"statements": [{"text": "Claim", "ids": ids}]}, self.hits)
 
-    @patch("financial_research_ai.ask.search")
+    @patch("financial_research_ai.rerank.search")
     def test_grounded_request(self, retrieve):
         retrieve.return_value = (self.hits[:1], 12)
         client = Mock()
@@ -48,7 +48,7 @@ class AnswerTests(unittest.TestCase):
         })
         with redirect_stdout(io.StringIO()) as output:
             ask(client, Path("demo.db"), "What changed?", 1)
-        retrieve.assert_called_once_with(client, Path("demo.db"), "What changed?", 1)
+        retrieve.assert_called_once_with(client, Path("demo.db"), "What changed?", 1, "vector")
         args = client.responses.create.call_args.kwargs
         self.assertFalse(args["store"])
         self.assertEqual(args["model"], "gpt-6.1-terra")

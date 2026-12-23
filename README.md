@@ -141,3 +141,42 @@ Choose a new filename for each run. Both modes incur API charges. Retrieval-only
 - Means are per eligible question. The report includes sample counts, ranked IDs, rendered answers, grading notes, average latency and separate total estimated application and grading charges. Application latency excludes grading.
 
 These are diagnostic checks. Labels may omit useful passages, and the same model generates and grades answers. Review the saved claims and PDF pages manually before generalizing from this small sample.
+
+## Compare retrieval modes
+
+Use --mode vector (default), bm25 or hybrid with search, ask and evaluate.
+
+```powershell
+.\.venv\Scripts\python.exe -m financial_research_ai search "FY2026 operating income" --mode bm25
+.\.venv\Scripts\python.exe -m financial_research_ai search "FY2026 operating income" --mode hybrid
+.\.venv\Scripts\python.exe -m financial_research_ai ask "How did overseas vehicle sales change in FY2026?" --mode hybrid
+.\.venv\Scripts\python.exe -m financial_research_ai evaluate --mode hybrid --retrieval-only --top-k 5
+```
+
+BM25 computes keyword statistics from the stored passage text on each query. It favors rare terms, discounts repeated occurrences and accounts for passage length (k1 = 1.2, b = 0.75). It normalizes case and thousands separators. BM25 search and retrieval-only evaluation work offline on the existing SQLite database. Answers and model grading still use OpenAI.
+
+Hybrid search embeds the question once. Each ranker contributes up to max(10, 2 x K) candidates. Reciprocal Rank Fusion sums 1 / (60 + rank) for each list containing the chunk, starting at rank 1. Ties use chunk ID. A query without keyword hits retains the vector ordering. The CLI displays the score for the selected method. Scores across methods use different scales.
+
+In a three-question Toyota retrieval check at K=5, vector precision was 60%, hybrid 40% and BM25 13.33%. The labels cover specific passages and overlapping evidence. Treat this as a small regression check and evaluate on a broader collection before changing defaults.
+
+## Rerank hybrid results
+
+```powershell
+.\.venv\Scripts\python.exe -m financial_research_ai search "What were Toyota's consolidated sales revenues for FY2025 in billion yen?" --mode rerank
+.\.venv\Scripts\python.exe -m financial_research_ai ask "Why did Toyota's operating profit decrease in 2026?" --mode rerank
+.\.venv\Scripts\python.exe -m financial_research_ai evaluate --retrieval-only --mode rerank --output reports/rerank_trial.json
+```
+
+The rerank mode sends the question and up to max(10, 2 x K) hybrid candidates to GPT-6.1 Terra in one additional request. Use K from 1 to 20. Only use reports permitted for API processing. Even retrieval-only evaluation pays for this ranking call. The model orders the candidate IDs together. Python verifies each ID appears exactly once, preserves source metadata and selects the first K. The displayed RRF score is the initial hybrid score. The result number shows final rank. Reranking cannot recover evidence missing from the shortlist.
+
+To compare modes, repeat the evaluation with vector and hybrid and distinct output filenames. The rerank report includes candidates in initial order and retrieved IDs in final order. Reranking time and cost are included in retrieval time and application cost.
+
+One run on the three labeled Toyota retrieval questions at K=5 produced the following results. Latency includes API time. Estimated USD costs cover all three questions in each mode.
+
+| Mode | Precision | Recall | Hit rate | MRR | Mean seconds | USD |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Vector | 60% | 54.72% | 100% | 1.000 | 0.887 | 0.000001 |
+| Hybrid | 40% | 46.11% | 100% | 0.611 | 0.866 | 0.000001 |
+| Reranked hybrid | 60% | 54.72% | 100% | 1.000 | 5.529 | 0.0182575 |
+
+Vector remains the default. The benchmark is small, model ordering can vary and this comparison did not grade generated answers.
