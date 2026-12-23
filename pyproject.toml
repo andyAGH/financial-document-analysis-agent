@@ -10,6 +10,18 @@ readme = "README.md"
 requires-python = ">=3.14"
 dependencies = ["openai>=2.54,<3", "pypdf>=6.1,<7"]
 
+[project.optional-dependencies]
+langchain = [
+    "langchain==1.7.1",
+    "langchain-core==1.9.6",
+    "langchain-openai==1.8.11",
+    "langchain-community==0.4.2",
+    "langchain-text-splitters==1.2.0",
+    "langchain-chroma==1.2.0",
+    "chromadb==1.5.9",
+    "tiktoken>=0.14,<1",
+]
+
 [project.scripts]
 financial-research-ai = "financial_research_ai.__main__:main"
 

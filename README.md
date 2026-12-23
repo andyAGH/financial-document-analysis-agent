@@ -1,19 +1,91 @@
 # Financial Research AI
 
-A Python project for answering financial research questions with evidence from public financial reports.
+Ask questions about financial reports and trace each answer back to a PDF page. This Python project implements retrieval-augmented generation (RAG) twice so you can compare a direct OpenAI SDK implementation with a LangChain pipeline on the same evidence.
 
-## Example research question
+> Why did Toyota's operating profit decrease in FY2026?
 
-How did a company's operating margin change between two fiscal years, and what reasons did management give for the change?
+Use `search` to inspect the raw passages, `ask` to generate a cited answer, and `evaluate` to check how often the system retrieves relevant evidence and answers correctly.
 
-The goal is to show the figures behind the calculation, cite the relevant passages, and distinguish management's explanation from the assistant's interpretation. When the sources lack evidence, the assistant should say what is missing.
+[Architecture](#architecture) · [Command reference](#command-reference) · [Setup](#getting-started) · [LangChain setup](#optional-langchain-pipeline) · [Benchmark](#compare-the-two-rag-pipelines)
 
-## Roadmap
+## Architecture
 
-1. Load a sample report and preserve source details for each passage.
-2. Use a language model API to answer questions about a supplied passage.
-3. Add embeddings and vector search to retrieve evidence across reports.
-4. Evaluate retrieval quality, numerical accuracy, and citation support against a small set of reference questions.
+Each pipeline builds its own index once and reuses it for later questions. Both use `text-embedding-3-small` for document and question embeddings. BM25 can search the saved text without embedding the question.
+
+```mermaid
+flowchart TD
+    PDF["Public report PDFs"]
+    Q["Research question"]
+    subgraph SDK["Python and OpenAI SDK"]
+        A["pypdf and page-local word chunks"] --> B["Embed and save to SQLite"]
+        B --> C["Exact cosine or BM25 or hybrid RRF"]
+        C --> D["Ranked SDK passages"]
+        C -->|Hybrid shortlist| E["Optional GPT reranking"] --> D
+    end
+    subgraph LC["LangChain"]
+        F["PyPDFLoader and recursive splitting"] --> G["OpenAIEmbeddings and ChromaDB"]
+        G --> H["HNSW cosine search"]
+        H --> I["Ranked LangChain passages"]
+    end
+    PDF --> A
+    PDF --> F
+    Q --> C
+    Q --> H
+    D -->|ask| J["Question and numbered evidence"]
+    I -->|ask via LCEL| J
+    J --> K["GPT-6.1 Terra structured answer"]
+    K --> L["Validate IDs and attach PDF citations"]
+    D -.-> M["Evaluation against labeled questions"]
+    I -.-> M
+    L -.-> M
+```
+
+`search` stops at ranked passages. `ask` uses the selected pipeline's prompt and validates the returned passage IDs against that request's results. `evaluate` can measure retrieval alone or include generation and grading.
+
+## Command reference
+
+Run examples in PowerShell from the repository root after installing the relevant environment. All 14 subcommands accept `--help`. The installed `financial-research-ai` entry point also runs the SDK CLI.
+
+| Task | [SDK CLI](src/financial_research_ai/__main__.py) | [LangChain CLI](src/financial_research_ai/langchain_rag/__main__.py) |
+| --- | --- | --- |
+| Display usage | `--help`, `--version` | `--help` |
+| Check the setup | `analyze [--model ID]` sends a synthetic table | `check` runs a simulated chain |
+| Inspect reports | `read PDF [--page N] [--output FILE]` | `preview PDF...` |
+| Split or compare passages | `chunk PDF... --output FILE [--size N] [--overlap N]` | `compare PDF... [--page N] [--budgets]` |
+| Build an index | `embed JSON [--db FILE]` | `embed PDF... [--directory DIR]` |
+| Retrieve passages | `search "QUESTION"` | `search "QUESTION" [--verify-exact]` |
+| Generate a cited answer | `ask "QUESTION"` | `ask "QUESTION"` |
+| Run the benchmark | `evaluate` scores SDK chunks | `evaluate` compares both pipelines on pages |
+
+**Options shared by several commands**
+
+- Both CLIs support `--top-k N` on `search`, `ask` and `evaluate`. The default is 5.
+- SDK retrieval accepts `--db FILE` and `--mode vector` (default), `bm25`, `hybrid` or `rerank`. Use `--prompt-key` on SDK commands that use OpenAI to enter a key privately.
+- LangChain retrieval accepts `--directory DIR`. The paired evaluator also accepts `--db FILE` for the SDK index.
+- Both evaluators accept `--cases FILE`, `--retrieval-only` and `--output FILE`. Omit the output option to print results without saving. Choose a new filename for each export.
+
+**Run a first comparison**
+
+Create the local `reports` folder and place the two text-based PDFs there using the filenames below. The PDFs and indexes are excluded from Git. Other reports need matching benchmark labels. Set `OPENAI_API_KEY` in your environment before embedding. These commands send report text and questions to OpenAI and incur API charges.
+
+```powershell
+$sdk = ".\.venv\Scripts\python.exe"
+$lc = ".\.venv-langchain\Scripts\python.exe"
+$pdfs = @("reports/toyota_2025_4q_summary_en.pdf", "reports/toyota_2026_4q_summary_en.pdf")
+$question = "Why did Toyota's operating profit decrease in FY2026?"
+
+# Build each index once. Skip this block if both indexes already exist.
+& $sdk -m financial_research_ai chunk @pdfs --output reports/toyota_chunks.json
+& $sdk -m financial_research_ai embed reports/toyota_chunks.json
+& $lc -m financial_research_ai.langchain_rag embed @pdfs
+
+# Compare cited answers, then evaluate retrieval across the labeled questions.
+& $sdk -m financial_research_ai ask $question
+& $lc -m financial_research_ai.langchain_rag ask $question
+& $lc -m financial_research_ai.langchain_rag evaluate --retrieval-only
+```
+
+For a local check without a key or PDFs, run the [SDK tests](#getting-started) or the [LangChain smoke test](#optional-langchain-pipeline).
 
 ## Getting started
 
@@ -180,3 +252,118 @@ One run on the three labeled Toyota retrieval questions at K=5 produced the foll
 | Reranked hybrid | 60% | 54.72% | 100% | 1.000 | 5.529 | 0.0182575 |
 
 Vector remains the default. The benchmark is small, model ordering can vary and this comparison did not grade generated answers.
+
+## Optional LangChain pipeline
+
+The original CLI and SQLite index remain independent. To install the optional pipeline from a fresh checkout with Python 3.14 in PowerShell, run
+
+```powershell
+py -3.14 -m venv .venv-langchain
+.\.venv-langchain\Scripts\python.exe -m pip install -e ".[langchain]"
+```
+
+Run the offline checks from the project root.
+
+```powershell
+.\.venv-langchain\Scripts\python.exe -m financial_research_ai.langchain_rag --help
+.\.venv-langchain\Scripts\python.exe -m financial_research_ai.langchain_rag check
+.\.venv-langchain\Scripts\python.exe -m financial_research_ai.langchain_rag preview reports/toyota_2025_4q_summary_en.pdf reports/toyota_2026_4q_summary_en.pdf
+.\.venv-langchain\Scripts\python.exe -m unittest discover -s tests
+```
+
+The check passes synthetic documents through a recursive splitter, deterministic test embeddings, a temporary Chroma collection, a retriever, a prompt and a simulated model. It checks the pipeline wiring without measuring answer quality. The preview requires local PDF copies and counts chunks using the default 200-word limit and a 30-word overlap target. PDF pages remain separate.
+
+The loader adapter isolates PyPDFLoader from the retiring langchain-community package. The model factory configures OpenAIEmbeddings and ChatOpenAI. Neither offline command makes paid model calls. Persistent indexing is available through the separate embed command below. The LangChain ask command composes retrieval and generation with LCEL. The SDK ask command runs independently.
+
+Verified with x64 Python 3.14.6 on Windows 11 ARM64 under emulation. Native ARM64 wheels were not tested.
+
+### Compare chunk boundaries offline
+
+```powershell
+.\.venv-langchain\Scripts\python.exe -m financial_research_ai.langchain_rag compare reports/toyota_2025_4q_summary_en.pdf reports/toyota_2026_4q_summary_en.pdf --page 6
+```
+
+Both splitters receive identical page text from PyPDFLoader in layout mode. Omit --page for totals only. The optional page number selects the detailed preview. Totals always cover each full report. Offsets start at zero and exclude the end position. The check rejects missing non-whitespace text. No vectors or files are written.
+
+The original splitter uses up to 200 words and repeats 30 words within each page. The default LangChain recursive splitter uses up to 200 whitespace-separated words and tries paragraph breaks, line breaks, spaces and individual characters in order. It packs smaller pieces together when they fit. Its 30-word overlap is a target. Some boundaries share no text. Spaces used to align tables do not consume the word budget. Inspect previews before embedding.
+
+### Word and token budgets
+
+```powershell
+.\.venv-langchain\Scripts\python.exe -m financial_research_ai.langchain_rag compare reports/toyota_2025_4q_summary_en.pdf reports/toyota_2026_4q_summary_en.pdf --budgets --page 6
+```
+
+The --budgets option compares four strategies on the same layout text. Omit --page to print totals without previews. The original sliding window uses 200 words and 30 words of overlap. The three LangChain recursive runs use character (1000/150), whitespace word (200/30) and token (400/60) size/overlap targets. The word and token runs change the length function while keeping the separator order. Chunk offsets remain character positions within each page.
+
+Token counts use tiktoken with the text-embedding-3-small encoding. On first use the tokenizer may download its vocabulary. Document text stays local. Counts include repeated text. Short means fewer than 30 words, a diagnostic threshold rather than a quality score. Overlap counts adjacent chunks sharing non-whitespace content within the same page. A target overlap is not guaranteed.
+
+| Strategy | FY2025 | FY2026 | Total tokens | Peak tokens | Short chunks |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Original | 65 | 69 | 53,975 | 1,021 | 3 |
+| Recursive characters | 202 | 246 | 49,129 | 319 | 175 |
+| Recursive words | 70 | 74 | 50,316 | 1,015 | 11 |
+| Recursive tokens | 96 | 107 | 50,862 | 397 | 34 |
+
+The comparison does not build an index or change the default splitter. Evaluate retrieval on relabeled passages before choosing a permanent configuration.
+
+### Persist LangChain word embeddings in Chroma
+
+With OPENAI_API_KEY set, run from the project root.
+
+```powershell
+.\.venv-langchain\Scripts\python.exe -m financial_research_ai.langchain_rag embed reports/toyota_2025_4q_summary_en.pdf reports/toyota_2026_4q_summary_en.pdf
+```
+
+This sends chunk text to OpenAI using text-embedding-3-small. Only use documents you may send to the API. Token counts and USD charges shown are estimates. Chroma calls OpenAIEmbeddings.embed_documents through add_documents and saves each batch of up to 32 records. Each record includes the text, vector, filename, one-based PDF page and character offset.
+
+The collection toyota_words_v1 lives in .chroma/toyota_words, separate from the original SQLite pipeline. The directory is ignored by Git but may sync with OneDrive. Avoid concurrent writers on synced devices. Repeat the same command to resume. Matching saved entries are skipped. If the input has changed, use a fresh directory such as --directory .chroma/experiment2.
+
+### Semantic search with LangChain and Chroma
+
+After indexing, run this from the project root with OPENAI_API_KEY set.
+
+```powershell
+.\.venv-langchain\Scripts\python.exe -m financial_research_ai.langchain_rag search "Why did Toyota's operating profit decrease in 2026?" --top-k 5 --verify-exact
+```
+
+LangChain embeds the question once with text-embedding-3-small. Chroma searches the saved vectors locally. Each result shows cosine similarity (1 minus cosine distance), filename, PDF page, chunk ID and passage. Higher scores mean closer vectors. Search does not generate an answer. Use --directory if you indexed in a custom location.
+
+Chroma's Hierarchical Navigable Small World (HNSW) index connects nearby vectors. Sparse upper layers guide the search toward a likely region. The bottom layer explores nearby candidates. The ef_search setting controls the candidate list size, while --top-k controls the number returned (default 5). Approximate search can miss neighbors.
+
+Omit --verify-exact for normal searches. This optional check loads all saved vectors and reuses the question vector to compare the returned IDs and order with exhaustive cosine ranking. Agreement measures retrieval of nearest neighbors, not factual relevance.
+
+### Ask a report question
+
+Run from the project root with OPENAI_API_KEY set and an indexed collection.
+
+```powershell
+.\.venv-langchain\Scripts\python.exe -m financial_research_ai.langchain_rag ask "Why did Toyota's operating profit decrease in 2026?" --top-k 5
+```
+
+Use --directory to select a different compatible Chroma directory. Search sends only the question for embedding. Ask also sends the question and retrieved passages to GPT-6.1 Terra. The command displays estimated embedding and generation costs using the project rates.
+
+LangChain Expression Language (LCEL) connects steps with the pipe operator. In langchain_rag/ask.py, retrieve produces the question and matching passages. RunnablePassthrough.assign keeps both while the generation branch numbers passages, formats the prompt and invokes ChatOpenAI. The model returns statement text and passage IDs. Python validates each ID and looks up the original filename and one-based PDF page. Verify important claims against those pages because valid IDs alone cannot establish factual support.
+
+### Compare the two RAG pipelines
+
+Run from the project root with both indexes available and OPENAI_API_KEY set.
+
+```powershell
+.\.venv-langchain\Scripts\python.exe -m financial_research_ai.langchain_rag evaluate --top-k 5 --output reports/comparison.json
+```
+
+Choose a fresh output filename each time or omit --output to print only. The local JSON includes questions, reference answers, rankings, generated answers and grading reasons. Use --retrieval-only for a cheaper run that sends questions for embedding and skips generation, grading and unanswerable cases. A full run also sends retrieved passages, generated answers and references to OpenAI. Override inputs with --cases, --db and --directory.
+
+The SDK baseline uses exact vector search. LangChain uses the existing Chroma index. The benchmark alternates which pipeline goes first and checks that both indexes cover the same filenames and PDF pages. Both use text-embedding-3-small and the same generation instructions. GPT-6.1 Terra generates answers and separately grades them. The comparison includes differences in parsing, chunking, retrieval and prompt formatting.
+
+Labels in eval/toyota.json refer to original SQLite chunks. The evaluator maps them to distinct (filename, PDF page) pairs, retaining the top K chunk positions in each ranking. Only the first occurrence of each relevant page earns credit.
+
+- Hit rate measures how often at least one labeled page appears.
+- Precision measures distinct labeled pages found divided by returned chunk count.
+- Recall measures the fraction of distinct labeled pages found. With 13 relevant pages, the best possible recall at five chunks is 5/13.
+- MRR averages the reciprocal rank of the first labeled page, with zero for a miss.
+- Correctness measures agreement with the reference. Abstaining on an answerable case counts as incorrect.
+- Faithfulness measures whether all claims in an answered case are supported by their cited passages. The judge can make mistakes.
+- Abstention measures how often the system withholds an answer for an unanswerable question.
+
+Summary times are per-case means including API latency. The SDK opens SQLite per question and Chroma reuses an open collection. Application time excludes judging and initial setup. Estimated USD amounts are totals for each pipeline with grading reported separately. Compare page metrics within this run. Earlier chunk metrics use a different unit. A labeled page may contain unrelated chunks, so inspect the evidence as well.

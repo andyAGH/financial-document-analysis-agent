@@ -108,6 +108,11 @@ def run_case(client, database, case, k, retrieval_only, mode="vector"):
     if not hits:
         answer = {"statements": []}
         row["answer"] = "No matching passages."
+    return score_answer(client, case, answer, hits, row)
+
+
+def score_answer(client, case, answer, hits, row):
+    metrics = row["metrics"]
     statements = answer["statements"]
     if not case["relevant"]:
         metrics["abstention"] = int(not statements)

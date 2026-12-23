@@ -31,3 +31,7 @@ build/
 # Embedding databases and SQLite sidecar files
 *.sqlite3
 *.sqlite3-*
+
+# Optional LangChain environment and index
+.venv-langchain/
+.chroma/
