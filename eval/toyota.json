@@ -46,5 +46,90 @@
     "question": "What was Microsoft's operating income in FY2026?",
     "reference": null,
     "relevant": []
+  },
+  {
+    "question": "How much did Toyota's automotive segment operating income decline in FY2026 in billion yen and percent?",
+    "reference": "It fell by 1,163.2 billion yen, or 29.5%.",
+    "relevant": [
+      "toyota_2026_4q_summary_en.pdf:p7:c1"
+    ]
+  },
+  {
+    "question": "What mainly drove Toyota's FY2026 financial services operating income increase?",
+    "reference": "Higher valuation gains on interest rate swaps at US sales finance subsidiaries.",
+    "relevant": [
+      "toyota_2026_4q_summary_en.pdf:p7:c1"
+    ]
+  },
+  {
+    "question": "Which two drivers did Toyota cite for higher financial services operating income in FY2025?",
+    "reference": "Higher financing volume and lower valuation losses on interest rate swaps.",
+    "relevant": [
+      "toyota_2025_4q_summary_en.pdf:p7:c1"
+    ]
+  },
+  {
+    "question": "By how much and what percentage did Toyota's total assets grow in FY2026?",
+    "reference": "Total assets rose by 11,920.9 billion yen, or 12.7%.",
+    "relevant": [
+      "toyota_2026_4q_summary_en.pdf:p8:c1"
+    ]
+  },
+  {
+    "question": "How much less cash did Toyota use for investing activities in FY2026 than in FY2025?",
+    "reference": "Cash used fell by 2,669.4 billion yen, from 4,189.7 to 1,520.3 billion yen.",
+    "relevant": [
+      "toyota_2026_4q_summary_en.pdf:p8:c2"
+    ]
+  },
+  {
+    "question": "How did Toyota's cash and cash equivalents change during FY2025 in yen and percent?",
+    "reference": "They decreased by 429.6 billion yen, or 4.6%.",
+    "relevant": [
+      "toyota_2025_4q_summary_en.pdf:p8:c1"
+    ]
+  },
+  {
+    "question": "What negative operating income impact did Toyota initially assume for US tariffs in its FY2026 forecast, and for which months?",
+    "reference": "The tentative negative impact for April and May was 180.0 billion yen.",
+    "relevant": [
+      "toyota_2025_4q_summary_en.pdf:p9:c2"
+    ]
+  },
+  {
+    "question": "Which average dollar and euro exchange rates did Toyota assume in the FY2027 forecast?",
+    "reference": "150 yen per US dollar and 180 yen per euro.",
+    "relevant": [
+      "toyota_2026_4q_summary_en.pdf:p9:c1",
+      "toyota_2026_4q_summary_en.pdf:p9:c2"
+    ]
+  },
+  {
+    "question": "How did Toyota's assumed yen per US dollar rate change between the original FY2026 and FY2027 forecasts?",
+    "reference": "It increased from 145 to 150 yen per US dollar.",
+    "relevant": [
+      "toyota_2025_4q_summary_en.pdf:p9:c1",
+      "toyota_2025_4q_summary_en.pdf:p9:c2",
+      "toyota_2026_4q_summary_en.pdf:p9:c1",
+      "toyota_2026_4q_summary_en.pdf:p9:c2"
+    ]
+  },
+  {
+    "question": "What was the FY2026 impact of exchange rate changes on Toyota's operating income in billion yen?",
+    "reference": "Exchange rate changes decreased operating income by 195.0 billion yen.",
+    "relevant": [
+      "toyota_2026_4q_summary_en.pdf:p6:c2",
+      "toyota_2026_4q_summary_en.pdf:p31:c2"
+    ]
+  },
+  {
+    "question": "What was Toyota's actual consolidated operating income for the fiscal year ending March 2030?",
+    "reference": null,
+    "relevant": []
+  },
+  {
+    "question": "What price did Toyota shares close at on the Tokyo Stock Exchange on 15 July 2025?",
+    "reference": null,
+    "relevant": []
   }
 ]

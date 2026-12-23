@@ -65,14 +65,21 @@ def main() -> None:
     ask.add_argument("question")
     ask.add_argument("--top-k", type=int, default=5)
     ask.add_argument("--directory", type=Path)
-    ev = commands.add_parser("evaluate", help="Benchmark SDK vector search against LangChain")
+    ev = commands.add_parser("evaluate", help="Benchmark SDK and LangChain retrieval")
     ev.add_argument("--db", type=Path, default=Path("reports/toyota_chunks.sqlite3"))
     ev.add_argument("--cases", type=Path, default=Path("eval/toyota.json"))
     ev.add_argument("--directory", type=Path)
     ev.add_argument("--top-k", type=int, default=5)
     ev.add_argument("--retrieval-only", action="store_true")
     ev.add_argument("--output", type=Path)
+    for command in (search, ask, ev):
+        command.add_argument("--mode", choices=("vector", "bm25", "hybrid", "rerank"), default="vector")
     args = parser.parse_args()
+    if getattr(args, "mode", None) == "rerank":
+        if not 1 <= args.top_k <= 20:
+            parser.error("Reranking requires --top-k between 1 and 20.")
+        if getattr(args, "verify_exact", False):
+            parser.error("--verify-exact requires vector search.")
     try:
         if args.command == "check":
             check()
@@ -87,16 +94,20 @@ def main() -> None:
             from .ask import show_ask
             from .vectorstore import DIRECTORY
 
-            show_ask(args.directory or DIRECTORY, args.question, args.top_k)
+            show_ask(args.directory or DIRECTORY, args.question, args.top_k, args.mode)
         elif args.command == "search":
             import os
 
-            if not os.getenv("OPENAI_API_KEY", "").strip():
+            if args.mode != "bm25" and not os.getenv("OPENAI_API_KEY", "").strip():
                 parser.error("Set OPENAI_API_KEY before searching.")
             from .retriever import show_search
             from .vectorstore import DIRECTORY
 
-            show_search(args.directory or DIRECTORY, args.question, args.top_k, args.verify_exact)
+            if args.mode == "rerank":
+                from .ask import show_ask
+                show_ask(args.directory or DIRECTORY, args.question, args.top_k, args.mode, search_only=True)
+            else:
+                show_search(args.directory or DIRECTORY, args.question, args.top_k, args.verify_exact, args.mode)
         elif args.command == "embed":
             import os
 

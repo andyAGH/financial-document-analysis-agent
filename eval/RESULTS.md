@@ -1,0 +1,41 @@
+# Toyota financial report benchmark
+
+The [16 questions](toyota.json) cover 13 answerable cases and three abstention checks. Each configuration ran once at K = 5 on the same two reports. The 96 runs used up to five concurrent workers, so timings include API and concurrency effects.
+
+## Retrieval
+
+| Pipeline | Mode | Hit@5 | Precision@5 | Recall@5 | MRR | Mean retrieval (s) |
+|---|---|---:|---:|---:|---:|---:|
+| SDK | vector | 100.0% | 27.7% | 85.7% | 0.891 | 0.53 |
+| SDK | hybrid | 100.0% | 24.6% | 84.5% | 0.795 | 0.57 |
+| SDK | rerank | 100.0% | 27.7% | 85.7% | 1.000 | 5.25 |
+| LangChain | vector | 100.0% | 24.6% | 81.3% | 0.795 | 0.46 |
+| LangChain | hybrid | 100.0% | 20.0% | 78.8% | 0.753 | 0.53 |
+| LangChain | rerank | 100.0% | 27.7% | 86.4% | 1.000 | 4.72 |
+
+## Answers and cost
+
+| Pipeline | Mode | Correct | Supported | Abstained when expected | Mean app (s) | App USD | Judge USD |
+|---|---|---:|---:|---:|---:|---:|---:|
+| SDK | vector | 12/13 | 12/12 | 3/3 | 2.65 | 0.0519 | 0.0154 |
+| SDK | hybrid | 13/13 | 13/13 | 3/3 | 2.65 | 0.0491 | 0.0154 |
+| SDK | rerank | 13/13 | 13/13 | 3/3 | 7.44 | 0.1417 | 0.0207 |
+| LangChain | vector | 10/13 | 11/11 | 3/3 | 2.69 | 0.0419 | 0.0115 |
+| LangChain | hybrid | 12/13 | 12/13 | 3/3 | 2.48 | 0.0416 | 0.0149 |
+| LangChain | rerank | 12/13 | 13/13 | 3/3 | 7.05 | 0.1193 | 0.0156 |
+
+Estimated cost for this run was USD 0.5388, including USD 0.4454 for the applications and USD 0.0934 for grading. Application time excludes grading. Reranking costs are included.
+
+## Interpretation
+
+GPT-6.1 Terra generated answers and separately judged reference agreement and citation support. Supported counts only answered cases with a reference. An abstention on an answerable case counts as incorrect. A separate check counts empty answers on the three unanswerable cases.
+
+The retrieval metrics use distinct labeled PDF pages within the first five chunks. A repeated page earns credit once. The labels are not exhaustive. A hit can still lack the required evidence. On the investing cash flow question, both vector pipelines retrieved FY2026 page 8 and abstained. Hybrid and reranking returned the correct decrease of 2,669.4 billion yen.
+
+The small sample, shared judge and single run limit generalisation. See the [reproduction commands](../GUIDE.md#full-comparison-across-six-configurations).
+
+## Decision
+
+For these questions, SDK hybrid matched SDK reranking on correctness and citation support at about a third of the application cost. LangChain reranking improved first-hit rank and citation support over hybrid but did not produce another correct answer. Choose hybrid for routine questions on this collection and consider reranking when the order of displayed passages matters.
+
+The cross-year forecast question illustrates the limit of reranking. All SDK modes found both assumptions, 145 and 150 yen per US dollar. All LangChain modes missed the earlier assumption. The reranking shortlist contained a chunk from the right FY2025 report page, but the chunk omitted the rate. An unrelated table contained the number 145. A useful next experiment would retrieve evidence separately for each year and check the surrounding text before comparing values.

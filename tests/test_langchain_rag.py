@@ -264,3 +264,89 @@ class LangChainTests(unittest.TestCase):
         self.assertEqual(row["metrics"]["recall"], 1)
         self.assertEqual(row["app_usd"], 0.00000006)
         self.assertEqual(row["judge_usd"], 0)
+
+    def test_local_bm25_and_hybrid_fusion(self):
+        from unittest.mock import Mock
+        from langchain_core.documents import Document
+        from financial_research_ai.langchain_rag.retriever import search
+
+        store, embeddings = Mock(), Mock()
+        store.get.return_value = dict(ids=["a", "b"], documents=["loss", "sales 7,513"],
+                                      metadatas=[{"page": 1}, {"page": 2}])
+        hits, _ = search(store, None, "7513", 5, mode="bm25")
+        self.assertEqual([d.id for d, _ in hits], ["b"])
+        self.assertEqual(search(store, None, "absent", 5, mode="bm25")[0], [])
+        store.similarity_search_by_vector_with_relevance_scores.assert_not_called()
+        store.similarity_search_by_vector_with_relevance_scores.return_value = [
+            (Document(id=key, page_content=key), 0.1) for key in ["a", "b"]]
+        hits, _ = search(store, embeddings, "7513", 1, mode="hybrid")
+        embeddings.embed_query.assert_called_once_with("7513")
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0][0].metadata["page"], 2)
+        self.assertAlmostEqual(hits[0][1], 1/61 + 1/62)
+        with self.assertRaisesRegex(ValueError, "vector"):
+            search(store, None, "7513", 1, verify=True, mode="hybrid")
+
+    def test_bm25_chain_no_match_skips_generation(self):
+        from unittest.mock import Mock
+        from langchain_core.runnables import RunnableLambda
+        from financial_research_ai.langchain_rag.ask import build_ask_chain
+
+        store = Mock()
+        store.get.return_value = dict(ids=["a"], documents=["sales"],
+                                      metadatas=[{"source": "a.pdf", "page": 2}])
+        chain = build_ask_chain(store, None, RunnableLambda(lambda _: self.fail()), 5, "bm25")
+        with self.assertRaisesRegex(ValueError, "No passages"):
+            chain.invoke("unknown")
+
+    def test_rerank_then_cite(self):
+        from unittest.mock import Mock
+        from langchain_core.documents import Document
+        from langchain_core.messages import AIMessage
+        from langchain_core.runnables import RunnableLambda
+        from financial_research_ai.langchain_rag.ask import build_ask_chain, render_response
+
+        store, embeddings = Mock(), Mock()
+        keys = [str(i) for i in range(12)]
+        store.get.return_value = dict(ids=keys, documents=["passage " + i for i in keys],
+                                      metadatas=[dict(source="a.pdf", page=int(i)+1) for i in keys])
+        store.similarity_search_by_vector_with_relevance_scores.return_value = [
+            (Document(id=i, page_content=i), 0.1) for i in keys[:10]]
+        calls = []
+
+        def respond(prompt, text, **kwargs):
+            calls.append(text["format"]["name"])
+            content = prompt.to_messages()[-1].content
+            if len(calls) == 1:
+                self.assertIn("passage 9", content)
+                self.assertNotIn("passage 10", content)
+                return AIMessage(content='{"order":[10,9,8,7,6,5,4,3,2,1]}',
+                                 usage_metadata=dict(input_tokens=100, output_tokens=20, total_tokens=120))
+            self.assertIn("passage 9", content)
+            self.assertNotIn("passage 8", content)
+            return AIMessage(content='{"statements":[{"text":"Answer","ids":[1]}],"incomplete":false}')
+
+        with patch("financial_research_ai.langchain_rag.ask.token_count", return_value=3):
+            chain = build_ask_chain(store, embeddings, RunnableLambda(respond), 1, "rerank")
+            state = chain.invoke("profit")
+        self.assertEqual(calls, ["passage_order", "cited_summary"])
+        embeddings.embed_query.assert_called_once_with("profit")
+        self.assertEqual(len(state["ranking"].candidates), 10)
+        self.assertGreater(state["ranking"].rerank_cost, 0)
+        self.assertIn("[a.pdf, PDF p. 10]", render_response(state))
+
+    def test_rerank_invalid_response_and_single_candidate(self):
+        from langchain_core.messages import AIMessage
+        from langchain_core.runnables import RunnableLambda
+        from financial_research_ai.langchain_rag.ask import rerank_chain
+        from financial_research_ai.search import Hit
+
+        hits = [Hit(1., str(i), "a.pdf", i, "sales") for i in (1, 2)]
+        with patch("financial_research_ai.langchain_rag.ask.token_count", return_value=2):
+            never = RunnableLambda(lambda x, **kwargs: self.fail())
+            state = rerank_chain(never, 1).invoke(dict(question="sales", hits=hits[:1]))
+            self.assertEqual(state["ranking"].rerank_cost, 0)
+            for reply in ('{"order":[1,1]}', '{"order":[1]}', '{"order":[1,3]}', 'bad json'):
+                fake = RunnableLambda(lambda x, **kwargs: AIMessage(content=reply))
+                with self.assertRaises(ValueError):
+                    rerank_chain(fake, 1).invoke(dict(question="sales", hits=hits))

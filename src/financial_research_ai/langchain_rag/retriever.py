@@ -1,4 +1,4 @@
-"""Search the existing cosine collection with one OpenAI query embedding."""
+"""Search Chroma with cosine similarity, local BM25 or reciprocal rank fusion."""
 
 from pathlib import Path
 
@@ -8,6 +8,8 @@ from chromadb.errors import ChromaError
 from langchain_chroma import Chroma
 
 from ..embeddings import PRICE_PER_MILLION
+from langchain_core.documents import Document
+from ..ranking import bm25, fuse, ranked
 from ..similarity import cosine_similarity
 from .models import EMBEDDING_MODEL, embedding_model
 from .splitter import token_count
@@ -40,9 +42,26 @@ def exact_ids(store, query, k):
     return [key for _, key in sorted(scores, key=lambda x: (-x[0], x[1]))[:k]]
 
 
-def search(store, embeddings, question, k, verify=False):
+def search(store, embeddings, question, k, verify=False, mode="vector", *, shortlist=False):
     if not question.strip() or k < 1:
         raise ValueError("Provide a nonempty question and positive --top-k.")
+    if mode not in ("vector", "bm25", "hybrid"):
+        raise ValueError("Unknown search mode.")
+    if verify and mode != "vector":
+        raise ValueError("--verify-exact requires vector search.")
+    if mode != "vector":
+        rows = store.get(include=["documents", "metadatas"])
+        docs = {key: Document(id=key, page_content=text, metadata=meta)
+                for key, text, meta in zip(rows["ids"], rows["documents"],
+                                           rows["metadatas"], strict=True)}
+        scores = bm25(question, {key: doc.page_content for key, doc in docs.items()})
+        if mode == "hybrid" and docs:
+            depth = min(len(docs), max(10, 2 * k))
+            semantic, _ = search(store, embeddings, question, depth)
+            scores = fuse([doc.id for doc, _ in semantic], ranked(scores, depth))
+            if shortlist:
+                k = depth
+        return [(docs[key], scores[key]) for key in ranked(scores, k)], None
     query = embeddings.embed_query(question.strip())
     # The Chroma adapter returns distances here. Smaller is closer.
     pairs = store.similarity_search_by_vector_with_relevance_scores(query, k=k)
@@ -50,27 +69,30 @@ def search(store, embeddings, question, k, verify=False):
     return hits, exact_ids(store, query, k) if verify else None
 
 
-def show_search(directory: Path, question: str, k: int, verify: bool) -> None:
+def show_search(directory: Path, question: str, k: int, verify: bool, mode="vector") -> None:
     from openai import APIError
 
     try:
-        embeddings = embedding_model()
+        embeddings = None if mode == "bm25" else embedding_model()
         store, count = existing_store(directory, embeddings)
-        hits, exact = search(store, embeddings, question, min(k, count), verify)
+        hits, exact = search(store, embeddings, question, min(k, count), verify, mode)
     except APIError as exc:
         raise ValueError(f"Query embedding failed ({type(exc).__name__}). Check API access.") from None
     except ChromaError as exc:
         raise ValueError(f"Cannot query {COLLECTION} ({type(exc).__name__}). Check --directory.") from None
 
-    tokens = token_count(question.strip())
+    tokens = 0 if mode == "bm25" else token_count(question.strip())
     cost = tokens * PRICE_PER_MILLION / 1_000_000
     print(f"{COLLECTION} | {count} vectors | {tokens} query tokens | Estimated ${cost:.8f} USD")
+    label = {"vector": "cosine", "bm25": "BM25", "hybrid": "RRF"}[mode]
+    if not hits:
+        print("No matching passages.")
     if exact is not None:
         ids = [doc.id for doc, _ in hits]
         print(f"Exact top-{len(exact)} overlap: {len(set(ids) & set(exact))}/{len(exact)}"
               f" | Identical order: {ids == exact}")
     for rank, (doc, score) in enumerate(hits, 1):
         meta = doc.metadata
-        print(f"\n#{rank} | cosine {score:.4f} | {meta['source']} | PDF page {meta['page']}")
+        print(f"\n#{rank} | {label} {score:.4f} | {meta['source']} | PDF page {meta['page']}")
         print(f"Chunk: {doc.id}")
         print(doc.page_content)

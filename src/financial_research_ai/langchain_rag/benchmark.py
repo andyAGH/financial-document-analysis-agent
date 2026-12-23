@@ -42,15 +42,21 @@ def measure(name, client, args, case, gold, retrieval, generation):
     question = case["question"]
     start = perf_counter()
     if name == "sdk":
-        result = retrieve(client, args.db, question, args.top_k, "vector")
+        result = retrieve(client, args.db, question, args.top_k, args.mode)
         hits, cost = result.hits, result.cost
     else:
         state = retrieval.invoke(question)
         hits = state["hits"]
-        cost = token_count(question.strip()) * PRICE_PER_MILLION / 1_000_000
+        tokens = 0 if args.mode == "bm25" else token_count(question.strip())
+        cost = tokens * PRICE_PER_MILLION / 1_000_000
+        if args.mode == "rerank":
+            result = state["ranking"]
+            cost = result.cost
     elapsed = perf_counter() - start
     if not args.retrieval_only:
-        if name == "sdk":
+        if not hits:
+            answer, rendered, fee = {"statements": []}, "No matching passages.", 0
+        elif name == "sdk":
             response, answer, rendered = generate(client, question, hits)
             fee = response_cost(response)
         else:
@@ -66,6 +72,9 @@ def measure(name, client, args, case, gold, retrieval, generation):
            "metrics": page_metrics(pages, gold), "retrieval_seconds": elapsed,
            "app_seconds": duration, "app_usd": float(cost) if cost is not None else None,
            "judge_usd": 0}
+    if args.mode == "rerank":
+        row.update(candidates=result.candidates, rerank_seconds=result.rerank_seconds,
+                   rerank_usd=float(result.rerank_cost) if result.rerank_cost is not None else None)
     if args.retrieval_only:
         return row
     row["answer"] = rendered
@@ -74,12 +83,16 @@ def measure(name, client, args, case, gold, retrieval, generation):
 
 def run(args):
     cases = load_cases(args.cases, args.db)
-    embeddings, chat = openai_models()
-    client = OpenAI(max_retries=0)
+    if args.mode == "bm25" and args.retrieval_only:
+        client = embeddings = chat = None
+    else:
+        embeddings, chat = openai_models()
+        client = OpenAI(max_retries=0)
     store, count = existing_store(args.directory or DIRECTORY, embeddings)
     gold = labels(args.db, store, cases)
-    retrieval = retrieval_chain(store, embeddings, min(args.top_k, count))
-    generation = generation_chain(chat)
+    retrieval = retrieval_chain(store, embeddings, min(args.top_k, count), args.mode,
+                                allow_empty=True, chat=chat)
+    generation = None if args.retrieval_only else generation_chain(chat)
     results = {"sdk": [], "langchain": []}
     for i, (case, pages) in enumerate(zip(cases, gold, strict=True)):
         if args.retrieval_only and not pages:
@@ -97,7 +110,9 @@ def run(args):
     if args.output:
         with args.output.open("x", encoding="utf-8") as file:
             json.dump({"top_k": args.top_k, "unit": "distinct pages within top-k chunks",
-                       "embedding_model": EMBEDDING_MODEL, "sdk_mode": "vector",
+                       "embedding_model": None if args.mode == "bm25" else EMBEDDING_MODEL,
+                       "reranker": MODEL if args.mode == "rerank" else None,
+                       "sdk_mode": args.mode, "langchain_mode": args.mode,
                        "answer_and_judge_model": None if args.retrieval_only else MODEL,
                        "summary": summary, "results": results}, file, indent=2, ensure_ascii=False)
 
@@ -107,7 +122,7 @@ def evaluate(args):
         raise ValueError("Use a positive --top-k.")
     if args.output and (args.output.exists() or not args.output.parent.is_dir()):
         raise ValueError("Choose a new output file in an existing directory.")
-    if not os.getenv("OPENAI_API_KEY", "").strip():
+    if not (args.mode == "bm25" and args.retrieval_only) and not os.getenv("OPENAI_API_KEY", "").strip():
         raise ValueError("Set OPENAI_API_KEY before evaluation.")
     try:
         with tracing_context(enabled=False):

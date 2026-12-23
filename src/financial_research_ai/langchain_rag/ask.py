@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 from types import SimpleNamespace
+from time import perf_counter
 
 from chromadb.errors import ChromaError
 from langchain_core.prompts import ChatPromptTemplate
@@ -13,22 +14,60 @@ from openai import APIError
 from ..ask import FORMAT, INSTRUCTIONS, MODEL, render_answer
 from ..embeddings import PRICE_PER_MILLION
 from ..pricing import estimate_usd
+from ..rerank import FORMAT as RANK_FORMAT, RANK_INSTRUCTIONS, Retrieval, reorder
 from ..search import Hit
 from .models import openai_models
 from .retriever import existing_store, search
 from .splitter import token_count
 
 
-def retrieval_chain(store, embeddings, k):
+def rerank_chain(chat, k):
+    """Rank a fixed list of passage IDs without generating an answer."""
+    prompt = ChatPromptTemplate.from_messages([
+        ("system", RANK_INSTRUCTIONS), ("human", "{payload}"),
+    ])
+    rank = prompt | chat.bind(text={"format": RANK_FORMAT}, max_output_tokens=1200)
+
+    def rerank(state):
+        hits = state["hits"]
+        ids = tuple(h.chunk_id for h in hits)
+        result = Retrieval(hits, token_count(state["question"].strip()), ids)
+        if len(hits) > 1:
+            passages = [{"id": i, "source": h.source, "page": h.page, "text": h.text}
+                        for i, h in enumerate(hits, 1)]
+            payload = {"question": state["question"], "passages": passages}
+            start = perf_counter()
+            message = rank.invoke({"payload": json.dumps(payload, ensure_ascii=False)})
+            if message.response_metadata.get("status", "completed") != "completed":
+                raise ValueError("Reranking incomplete. No ranking returned.")
+            try:
+                data = json.loads(message.text)
+            except json.JSONDecodeError:
+                raise ValueError("Invalid reranking response. No ranking returned.") from None
+            result.hits = reorder(hits, data)[:k]
+            result.rerank_seconds = perf_counter() - start
+            result.rerank_cost = generation_cost(message)
+        return {**state, "hits": result.hits, "ranking": result}
+
+    return RunnableLambda(rerank)
+
+
+def retrieval_chain(store, embeddings, k, mode="vector", *, allow_empty=False, chat=None):
+    reranking = mode == "rerank"
+    if reranking and (chat is None or not 1 <= k <= 20):
+        raise ValueError("Reranking requires a chat model and K between 1 and 20.")
+
     def retrieve(question):
-        pairs, _ = search(store, embeddings, question, k)
+        pairs, _ = search(store, embeddings, question, k,
+                          mode="hybrid" if reranking else mode, shortlist=reranking)
         hits = [Hit(score, doc.id, doc.metadata["source"], doc.metadata["page"], doc.page_content)
                 for doc, score in pairs]
-        if not hits:
+        if not hits and not allow_empty:
             raise ValueError("No passages retrieved. No answer generated.")
         return {"question": question, "hits": hits}
 
-    return RunnableLambda(retrieve)
+    chain = RunnableLambda(retrieve)
+    return chain | rerank_chain(chat, k) if reranking else chain
 
 
 def generation_chain(chat):
@@ -46,8 +85,8 @@ def generation_chain(chat):
     return RunnablePassthrough.assign(response=generate)
 
 
-def build_ask_chain(store, embeddings, chat, k):
-    return retrieval_chain(store, embeddings, k) | generation_chain(chat)
+def build_ask_chain(store, embeddings, chat, k, mode="vector"):
+    return retrieval_chain(store, embeddings, k, mode, chat=chat) | generation_chain(chat)
 
 
 def render_response(state):
@@ -72,21 +111,26 @@ def generation_cost(message):
     return None
 
 
-def show_usage(question, message):
-    tokens = token_count(question)
+def show_usage(question, message, mode="vector", ranking=None):
+    tokens = 0 if mode == "bm25" else token_count(question)
     embedding = tokens * PRICE_PER_MILLION / 1_000_000
     print(f"Embedding: {tokens} tokens | Estimated ${embedding:.8f} USD")
+    if ranking is not None:
+        print(f"Reranking: {len(ranking.candidates)} candidates | {ranking.rerank_seconds:.3f}s")
+        if ranking.rerank_cost is not None:
+            print(f"Estimated reranking: ${ranking.rerank_cost:.8f} USD")
+        embedding = ranking.cost
     cost = generation_cost(message)
     if message.usage_metadata:
         counts = SimpleNamespace(**message.usage_metadata)
         print(f"{MODEL} | {counts.input_tokens} input, {counts.output_tokens} output")
-        if cost is not None:
+        if cost is not None and embedding is not None:
             print(f"Estimated generation: ${cost:.8f} USD | Estimated total: ${cost + embedding:.8f} USD")
             return
     print("Estimated total unavailable.")
 
 
-def show_ask(directory: Path, question: str, k: int):
+def show_ask(directory: Path, question: str, k: int, mode="vector", *, search_only=False):
     question = question.strip()
     if not question or k < 1:
         raise ValueError("Provide a nonempty question and positive --top-k.")
@@ -94,12 +138,21 @@ def show_ask(directory: Path, question: str, k: int):
         with tracing_context(enabled=False):
             embeddings, chat = openai_models()
             store, count = existing_store(directory, embeddings)
-            state = build_ask_chain(store, embeddings, chat, min(k, count)).invoke(question)
+            if search_only:
+                chain = retrieval_chain(store, embeddings, min(k, count), mode, chat=chat)
+                result = chain.invoke(question)["ranking"]
+                print(result.describe())
+                for rank, hit in enumerate(result.hits, 1):
+                    print(f"#{rank} | initial RRF {hit.score:.6f} | {hit.source} | PDF page {hit.page}")
+                    print(f"Chunk: {hit.chunk_id}")
+                    print(hit.text)
+                return
+            state = build_ask_chain(store, embeddings, chat, min(k, count), mode).invoke(question)
     except APIError as exc:
         raise ValueError(f"OpenAI request failed ({type(exc).__name__}, HTTP "
                          f"{getattr(exc, 'status_code', 'unavailable')}).") from None
     except ChromaError as exc:
         raise ValueError(f"Chroma retrieval failed ({type(exc).__name__}). Check --directory.") from None
     print(f"Retrieved {len(state['hits'])} passages")
-    show_usage(question, state["response"])
+    show_usage(question, state["response"], mode, state.get("ranking"))
     print(render_response(state))
