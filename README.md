@@ -8,6 +8,8 @@ Ask a question about a financial report and get an answer with PDF page citation
 >
 > *Toyota FY2026 financial summary, PDF page 8.*
 
+See [GUIDE.md](GUIDE.md) for setup instructions, all 14 commands and worked examples.
+
 ## How it works
 
 ```mermaid
@@ -63,16 +65,16 @@ Build each index once. For subsequent questions, change `$q` and repeat the `ask
 
 **SDK hybrid answered all 13 answerable questions correctly** and averaged 2.65 seconds per response. Reranking improved retrieval recall for both pipelines but added no correct answers over hybrid in this run.
 
-| Pipeline | Mode | Correct | Recall@5 | Mean time | Est. cost |
-|---|---|---:|---:|---:|---:|
-| SDK | Vector | 12/13 | 85.7% | 2.65 s | $0.0519 |
-| SDK | Hybrid | 13/13 | 84.5% | 2.65 s | $0.0491 |
-| SDK | Rerank | 13/13 | 85.7% | 7.44 s | $0.1417 |
-| LangChain | Vector | 10/13 | 81.3% | 2.69 s | $0.0419 |
-| LangChain | Hybrid | 12/13 | 78.8% | 2.48 s | $0.0416 |
-| LangChain | Rerank | 12/13 | 86.4% | 7.05 s | $0.1193 |
+| Pipeline | Mode | Correct | Recall@5 | Mean time |
+|---|---|---:|---:|---:|
+| SDK | Vector | 12/13 | 85.7% | 2.65 s |
+| SDK | Hybrid | 13/13 | 84.5% | 2.65 s |
+| SDK | Rerank | 13/13 | 85.7% | 7.44 s |
+| LangChain | Vector | 10/13 | 81.3% | 2.69 s |
+| LangChain | Hybrid | 12/13 | 78.8% | 2.48 s |
+| LangChain | Rerank | 12/13 | 86.4% | 7.05 s |
 
-All six configurations declined the three unanswerable questions. GPT graded the answers once. Recall@5 measures the share of labeled pages found in the first five passages. Costs cover all 16 questions per row and exclude grading.
+All six configurations declined the three unanswerable questions. GPT graded the answers once. Recall@5 measures the share of labeled pages found in the first five passages.
 
 With both indexes built, compare the pipelines in hybrid mode using one command.
 
