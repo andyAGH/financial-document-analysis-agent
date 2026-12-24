@@ -22,21 +22,49 @@ Search financial PDFs, calculate ratios and check answers against cited pages. C
 
 ## How it works
 
+The autonomous LangGraph agent uses the LangChain index. It sends the current question on every GPT call. A thread ID adds up to three previous exchanges from SQLite.
+
 ```mermaid
-flowchart LR
-    P[PDF reports] --> A[OpenAI SDK + SQLite]
-    P --> B[LangChain + ChromaDB]
-    A --> S[Retrieve passages]
-    B --> S
-    S --> G[Answer with citations]
-    B --> T[LangGraph agent]
-    T --> R[Report search or ratio calculation]
-    R --> F[Select context for the next call]
-    F --> T
-    M[(SQLite conversation checkpoints)] -. Recent exchanges .-> T
-    C -. Save completed turn .-> M
-    T --> C[Validate references]
+flowchart TD
+    Start([START]) --> Q[Current user question]
+    Q --> Thread{Thread ID supplied?}
+    Thread -->|Yes| Load[Load up to three previous exchanges]
+    DB[(SQLite checkpoints)] -.-> Load
+    Thread -->|No| Build[Build GPT request]
+    Load --> Build
+    Q -. Original question .-> Build
+    Rules[System instructions and remaining budget] -.-> Build
+    Schemas[Both tool schemas] -.-> Build
+    Build --> Agent[GPT agent]
+    Agent -->|Tool request| Check{Repeated or over budget?}
+    Check -->|No| Tools[LangGraph ToolNode]
+    Tools --> Search[search_reports]
+    Tools --> Ratio[calculate_ratio]
+    Search --> Mode{Retrieval mode}
+    Mode -->|Vector| Vector[ChromaDB vector search]
+    Mode -->|Keyword| BM[BM25]
+    Mode -->|Hybrid or rerank| Fusion[Combine vector and BM25 ranks with RRF]
+    Fusion --> Rank[Optional GPT reranking]
+    Vector --> Result[ToolMessage]
+    BM --> Result
+    Rank --> Result
+    Ratio --> Math[Python decimal arithmetic]
+    Math --> Result
+    Result --> Observe[Keep full results in current state]
+    Observe --> Context[Filter older search results for the next call]
+    Context --> Build
+    Agent -->|Finish| Validate[Validate citations and calculation references]
+    Validate --> Answer[Final answer]
+    Check -->|Yes| Stop[Withhold answer and report the reason]
+    Stop --> Persist{Thread ID supplied?}
+    Answer --> Persist
+    Persist -->|Yes| Save[Save question and response]
+    Save -.-> DB
+    Save --> Done([END])
+    Persist -->|No| Done
 ```
+
+The diagram follows one question from start to finish. See [WORKFLOW.md](WORKFLOW.md) for the individual graphs and [execution paths](EXECUTION_PATHS.md) for example runs.
 
 Both pipelines support keyword search (BM25), semantic search and hybrid search. Hybrid search combines keyword and semantic rankings. An optional GPT step reads the shortlist and reorders it before answering.
 
