@@ -143,6 +143,7 @@ Use `$lc` from [PowerShell session](#powershell-session). Index the reports with
 | `ask` | No workflow flag | Search the index, check evidence and retry if needed |
 | `ask` | `--use-tools` | Run the controlled search and calculator workflow |
 | `ask` | `--autonomous` | Let GPT select each tool or finish |
+| `ask` or `graph` | `--autonomous --human-review` | Run or display the workflow with clarification and budget approval |
 | `ask` | `--autonomous --thread-id ID` | Save a conversation or continue it across restarts |
 | `ask` | `--autonomous --full-context` | Resend complete search results for this question |
 | `history` | `--thread-id ID` | Print completed exchanges offline |
@@ -229,7 +230,22 @@ Each rewrite and each nonempty evidence check uses GPT. Retries also repeat the 
 
 Use `--autonomous` for model-selected actions, `--use-tools` for controlled tool routing, or neither for direct retrieval. Choose one mode per run. The diagram runs offline. The question requires an API key and an existing index for report searches.
 
-The autonomous mode allows up to five tool calls, including at most one initial search plus `--max-retries` extra searches (0 to 3, default 1). Repeated requests and over-budget actions stop execution. Each model turn includes previous tool results and can incur additional token charges. Use `--path-output reports/agent-path.md` to save a new execution diagram.
+The autonomous mode allows up to five tool calls, including at most one initial search plus `--max-retries` extra searches (0 to 3, default 1). Repeated requests always stop execution. Without human review, reaching a limit blocks the next action that would exceed it. Each model turn includes previous tool results and can incur additional token charges. Use `--path-output reports/agent-path.md` to save a new execution diagram.
+
+### Human review
+
+Use an interactive PowerShell session. The diagram command works offline. The question below uses paid API calls. Add `--human-review` to `--autonomous` for clarification and optional budget extensions.
+
+```powershell
+& $lc -m financial_research_ai.agentic graph --autonomous --human-review
+& $lc -m financial_research_ai.agentic ask "What were Toyota's consolidated sales revenues for the fiscal year I have in mind, in million yen?" --mode hybrid --autonomous --human-review --trace --max-retries 0
+```
+
+- **Clarification.** If prompted, enter a short answer such as `FY2026` (500 characters maximum). Press Enter without text to cancel. Your answer goes to GPT. Never provide credentials. Each clarification counts as a tool call. Only the dedicated budget prompt accepts approval. Never paste passwords, API keys or private account details into a reply.
+- **Budget approval.** A separate prompt shows the proposed tool, arguments and limits that would increase. Type `APPROVE` to authorise this call. Any other input declines and stops the run. One extension is available per question. It raises each exhausted limit by one for that call. Repeated requests always stop.
+- **Charges.** Limits count tools and searches, not dollars or GPT calls. An approved search can incur embedding, reranking and follow-up model charges. Declining does not reverse earlier charges.
+
+See [example review paths](EXECUTION_PATHS.md#human-review). Keep the CLI running while paused. Interrupts are held in memory. Add `--thread-id ID` to save completed exchanges, including clarification replies, in SQLite. Cancelled and declined review runs do not add an exchange. Without `--human-review`, the original limits remain hard stops.
 
 ### Persistent conversations
 

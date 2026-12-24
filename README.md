@@ -15,7 +15,7 @@ Search financial PDFs, calculate ratios and check answers against cited pages. C
 | Reference | What you will find |
 |---|---|
 | [Command guide](GUIDE.md) | Installation, commands, options and offline tests |
-| [LangGraph workflow](WORKFLOW.md) | Compiled graphs for all three research modes |
+| [LangGraph workflow](WORKFLOW.md) | Compiled graphs for direct retrieval, controlled tools and autonomous runs with or without human review |
 | [Execution paths](EXECUTION_PATHS.md) | Example runs with retries, tool calls and stop conditions |
 | [LangGraph lessons](LESSONS.md) | Developer walkthroughs of agent loops, context selection and memory |
 | [Benchmark results](eval/RESULTS.md) | Retrieval quality, answer accuracy and latency across six configurations |
@@ -34,10 +34,17 @@ flowchart TD
     Load --> Build
     Q -. Original question .-> Build
     Rules[System instructions and remaining budget] -.-> Build
-    Schemas[Both tool schemas] -.-> Build
+    Schemas[Enabled tool schemas] -.-> Build
     Build --> Agent[GPT agent]
-    Agent -->|Tool request| Check{Repeated or over budget?}
-    Check -->|No| Tools[LangGraph ToolNode]
+    Agent -->|Tool request| Check{Check request and limits}
+    Check -->|Within budget| Tools[LangGraph ToolNode]
+    Check -->|Eligible extension| Approval{Human approves extra action?}
+    Approval -->|Approve| Tools
+    Approval -->|Decline| Cancel[Cancel without saving a turn]
+    Tools -->|Review enabled| Clarify[ask_human]
+    Clarify -->|Reply| Result[ToolMessage]
+    Clarify -->|Cancel| Cancel
+    Cancel --> Done([END])
     Tools --> Search[search_reports]
     Tools --> Ratio[calculate_ratio]
     Search --> Mode{Retrieval mode}
@@ -45,7 +52,7 @@ flowchart TD
     Mode -->|Keyword| BM[BM25]
     Mode -->|Hybrid or rerank| Fusion[Combine vector and BM25 ranks with RRF]
     Fusion --> Rank[Optional GPT reranking]
-    Vector --> Result[ToolMessage]
+    Vector --> Result
     BM --> Result
     Rank --> Result
     Ratio --> Math[Python decimal arithmetic]
@@ -55,12 +62,13 @@ flowchart TD
     Context --> Build
     Agent -->|Finish| Validate[Validate citations and calculation references]
     Validate --> Answer[Final answer]
-    Check -->|Yes| Stop[Withhold answer and report the reason]
-    Stop --> Persist{Thread ID supplied?}
+    Check -->|Repeat or hard stop| Stop[Withhold answer and report the reason]
+    Stop -->|Review enabled| Done
+    Stop -->|Standard run| Persist{Thread ID supplied?}
     Answer --> Persist
     Persist -->|Yes| Save[Save question and response]
     Save -.-> DB
-    Save --> Done([END])
+    Save --> Done
     Persist -->|No| Done
 ```
 
@@ -119,6 +127,16 @@ $margin = "Calculate Toyota's FY2026 consolidated operating margin from operatin
 ```
 
 The question uses paid API calls. The diagram runs offline. The agent can make up to five tool calls, including two searches by default.
+
+### Optional human review
+
+Add [`--human-review`](GUIDE.md#human-review) to let GPT ask for missing details. Python checks the execution limits independently. Only the separate approval prompt can authorise one extra action per question. Press Enter to decline.
+
+```powershell
+& $lc -m financial_research_ai.agentic ask "What were Toyota's sales revenues for the year I have in mind?" --autonomous --human-review --mode hybrid --trace
+```
+
+Answer a clarification with a fiscal year such as `FY2026`. Keep the terminal open while paused. Completed turns can persist in SQLite, while a pending decision lives only in memory.
 
 ### Context and conversation memory
 

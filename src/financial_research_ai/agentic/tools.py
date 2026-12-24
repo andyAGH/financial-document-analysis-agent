@@ -136,7 +136,7 @@ def request_plan(bound_chat, question, *, allow_ratio=False):
     ])
 
 
-def proposed_call(message, *, allow_ratio=False):
+def proposed_call(message, *, allow_ratio=False, allow_human=False):
     """Validate the proposal without running it."""
     if message.response_metadata.get("status", "completed") != "completed":
         raise ValueError("Incomplete model response. No tool executed.")
@@ -148,11 +148,16 @@ def proposed_call(message, *, allow_ratio=False):
     schemas = {"search_reports": SearchInput}
     if allow_ratio:
         schemas["calculate_ratio"] = RatioInput
+    if allow_human:
+        from .review import Clarification
+        schemas["ask_human"] = Clarification
     if call["name"] not in schemas or not call.get("id"):
         raise ValueError("Unexpected tool name or missing call ID. No tool executed.")
     try:
         arguments = schemas[call["name"]].model_validate(call["args"])
     except ValidationError:
+        if call["name"] == "ask_human":
+            raise ValueError("Invalid clarification request.") from None
         if call["name"] == "calculate_ratio":
             raise ValueError("Invalid ratio arguments.") from None
         raise ValueError("Invalid search arguments. No tool executed.") from None

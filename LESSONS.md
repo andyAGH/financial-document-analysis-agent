@@ -17,6 +17,7 @@ The lessons follow the project as it developed. The current implementation inclu
 | [Context selection](src/financial_research_ai/agentic/context.py) | How the agent shortens previous search results without modifying stored hits |
 | [Conversation memory](src/financial_research_ai/agentic/memory.py) | Thread IDs, the three-exchange window and offline history |
 | [Memory tests](tests/test_memory.py) | Process restarts, separate threads and fresh citation IDs |
+| [Human review](src/financial_research_ai/agentic/review.py) | Clarification, approval and resuming interrupted nodes |
 | [Autonomous tests](tests/test_autonomous.py) | Offline examples of overlapping searches, invalid references and budgets |
 
 ## Phase 7A.1 - Local state and a single node
@@ -225,3 +226,13 @@ Follow [memory.py](src/financial_research_ai/agentic/memory.py) and [the offline
 4. After the agent returns, the outer graph appends the exchange and checkpoints its updated window. The history command reads earlier snapshots to display all completed turns in order. The database can also contain intermediate input checkpoints.
 
 The checkpoint boundary is a conversation turn. After restarting Python, a follow-up begins a fresh agent run using the saved conversation. An interrupted tool call cannot resume midway. A thread ID does not provide authentication, and saved history can grow beyond the three exchanges sent to GPT.
+
+## Phase 7G - Human review
+
+Follow [review.py](src/financial_research_ai/agentic/review.py), [the agent](src/financial_research_ai/agentic/autonomous.py) and [the tests](tests/test_review.py). Try [the CLI example](GUIDE.md#human-review).
+
+**Clarification is a tool.** GPT can request `ask_human` when history does not resolve ambiguity. The tool calls `interrupt()`. The CLI sends the reply back using `Command(resume=...)`. ToolNode produces a ToolMessage so GPT can use the reply when it chooses its next action.
+
+**Python enforces the limit. The user decides whether to extend it.** The agent checks the proposed action against both limits before routing to ToolNode. An over-budget request goes to a separate node. Only a boolean true from the dedicated approval prompt unlocks the pending call. A clarification containing the word APPROVE has no authority.
+
+**Where the pause lives matters.** LangGraph restarts the interrupted node on resume. Both pauses occur after the planning call and before any paid retrieval for that request. The review graph uses a fresh in-memory checkpointer per CLI question. The outer SQLite graph retains the finished conversation. Closing the process discards pending approvals. Try the [review paths](EXECUTION_PATHS.md#human-review) and follow the call ID from request to result. A declined action has no tool result because it never executes.

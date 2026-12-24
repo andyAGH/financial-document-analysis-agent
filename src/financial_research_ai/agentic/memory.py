@@ -28,8 +28,7 @@ def conversation_graph(saver, answer):
     # The inner agent runs with clean state. Only the outer graph is checkpointed.
     def run_turn(state: Conversation):
         recent = state.get("recent", [])
-        reply = answer(state["question"], recent)
-        exchange = {"question": state["question"], "answer": reply}
+        exchange = answer(state["question"], recent)
         return {"recent": [*recent, exchange][-RECENT_TURNS:], "turn": state.get("turn", 0) + 1}
 
     graph = StateGraph(Conversation)
@@ -49,12 +48,22 @@ def ask_thread(graph, question, thread_id, trace=False, path_output=None, databa
         if trace:
             print(f"Thread {thread_id} | {len(recent)} previous exchanges in context")
         result.update(run_graph(graph, prompt, trace, path_output, recent=recent))
-        return result["answer"]
+        # Keep the clarification with the original question for future follow-ups.
+        details = "".join("\nClarification: " + text for text in result.get("clarifications", []))
+        return {"question": prompt + details, "answer": result["answer"]}
 
     try:
         database.parent.mkdir(parents=True, exist_ok=True)
         with SqliteSaver.from_conn_string(str(database)) as saver:
             conversation = conversation_graph(saver, answer)
+            if graph.checkpointer:
+                # Keep the interactive agent outside the SQLite graph so its temporary
+                # checkpoints and report chunks never enter conversation storage.
+                recent = conversation.get_state(config).values.get("recent", [])
+                exchange = answer(question, recent)
+                if result.get("stopped"):
+                    return result
+                conversation = conversation_graph(saver, lambda *_: exchange)
             conversation.invoke({"question": question}, config=config)
     except sqlite3.Error as exc:
         raise ValueError("Cannot save or load the SQLite conversation. Check the database path and permissions.") from exc

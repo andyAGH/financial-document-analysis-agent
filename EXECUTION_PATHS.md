@@ -145,3 +145,17 @@ This example illustrates the [persistent conversation commands](GUIDE.md#persist
 | Read the thread with `history` | No GPT call | Print both completed exchanges in order |
 
 In a trace, the thread count describes **previous exchanges**. The search payload estimate describes **search results within this question**. A follow-up can start with one previous exchange and zero search tokens.
+
+## Human review
+
+With [`--autonomous --human-review`](GUIDE.md#human-review), the CLI can pause in two places. The [compiled graph](WORKFLOW.md#autonomous-tools-with-human-review) shows where execution resumes.
+
+| Situation | User input | What happens next |
+|---|---|---|
+| The agent needs a fiscal year | `FY2026` | ToolNode returns the reply to GPT. The agent can search for that year. |
+| The agent needs a fiscal year | Empty reply | The run ends without another model request. |
+| A second search would exceed `--max-retries 0` | `APPROVE` at the budget prompt | Python releases the exact pending search once. The agent receives the result. |
+| The same extension is declined | Enter | No second search runs. Earlier API charges still apply. |
+| A tool request repeats or another extension is needed | No prompt | Python stops the run. |
+
+The [offline review tests](tests/test_review.py) simulate both prompt types. One test enters `APPROVE` as a clarification, then declines the actual budget prompt. Only the first search executes.

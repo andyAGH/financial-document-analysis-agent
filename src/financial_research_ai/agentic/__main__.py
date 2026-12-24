@@ -34,6 +34,7 @@ def main():
     diagram_mode = diagram.add_mutually_exclusive_group()
     diagram_mode.add_argument("--autonomous", action="store_true", help="Let GPT choose each next action")
     diagram_mode.add_argument("--use-tools", action="store_true", help="Show the ToolNode workflow")
+    diagram.add_argument("--human-review", action="store_true", help="Show human review in the autonomous graph")
     diagram.add_argument("--output", type=Path, help="New .md or .mmd file")
     margin = commands.add_parser("margin", help="Calculate operating margin locally")
     margin.add_argument("--revenue", type=amount, required=True)
@@ -48,6 +49,7 @@ def main():
     research_mode.add_argument("--autonomous", action="store_true", help="Let GPT choose each next action")
     research_mode.add_argument("--use-tools", action="store_true", help="Let GPT choose report search or ratio calculation")
     research.add_argument("--mode", choices=("vector", "bm25", "hybrid", "rerank"), default="vector")
+    research.add_argument("--human-review", action="store_true", help="Allow clarification and require approval for one extra action")
     research.add_argument("--full-context", action="store_true", help="Resend full search history with --autonomous")
     research.add_argument("--top-k", type=int, default=5)
     research.add_argument("--max-retries", type=int, choices=range(4), default=1,
@@ -61,6 +63,8 @@ def main():
     if argv and argv[0].startswith("--") and argv[0] != "--help":
         argv.insert(0, "margin")
     args = parser.parse_args(argv)
+    if getattr(args, "human_review", False) and not args.autonomous:
+        parser.error("--human-review requires --autonomous.")
     if args.command == "tool":
         from .tools import run_tool, show_execution, show_plan
 
@@ -86,7 +90,7 @@ def main():
         from .visualize import show_graph
 
         try:
-            show_graph(args.output, args.use_tools, args.autonomous)
+            show_graph(args.output, args.use_tools, args.autonomous, args.human_review)
         except (ValueError, OSError) as error:
             parser.error(str(error))
         return
@@ -112,7 +116,8 @@ def main():
 
         try:
             ask(args.question, args.top_k, args.mode, args.directory, args.trace, args.max_retries,
-                args.path_output, args.use_tools, args.autonomous, args.full_context, args.thread_id)
+                args.path_output, args.use_tools, args.autonomous, args.full_context, args.thread_id,
+                args.human_review)
         except (ValueError, OSError) as error:
             parser.error(str(error))
         return

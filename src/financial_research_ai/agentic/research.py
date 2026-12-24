@@ -219,7 +219,8 @@ def run_graph(graph, question, trace=False, path_output: Path | None = None, *, 
     initial = {"question": question}
     if recent:
         initial["recent"] = recent
-    if not trace and path_output is None:
+    review = bool(graph.checkpointer)
+    if not review and not trace and path_output is None:
         return graph.invoke(initial)
     from .visualize import check_output, execution_mermaid, save_diagram
 
@@ -230,7 +231,12 @@ def run_graph(graph, question, trace=False, path_output: Path | None = None, *, 
     # Stream node updates and complete state snapshots from the same execution.
     if trace:
         print("START | question", flush=True)
-    for kind, data in graph.stream(initial, stream_mode=["updates", "values"]):
+    if review:
+        from .review import review_stream
+        stream = review_stream(graph, initial)
+    else:
+        stream = graph.stream(initial, stream_mode=["updates", "values"])
+    for kind, data in stream:
         if kind == "values":
             final = data
             continue
@@ -303,8 +309,11 @@ def show_research_usage(result, mode):
 
 
 def ask(question: str, k: int, mode: str, directory: Path | None, trace: bool, max_retries=1,
-        path_output: Path | None = None, use_tools=False, autonomous=False, full_context=False, thread_id=None):
+        path_output: Path | None = None, use_tools=False, autonomous=False, full_context=False, thread_id=None,
+        human_review=False):
     question = question.strip()
+    if human_review and not autonomous:
+        raise ValueError("--human-review requires --autonomous.")
     if thread_id is not None and not autonomous:
         raise ValueError("--thread-id requires --autonomous.")
     if autonomous and use_tools:
@@ -324,7 +333,8 @@ def ask(question: str, k: int, mode: str, directory: Path | None, trace: bool, m
             retrieve = RunnableLambda(lambda query: open_index().invoke(query))
             if autonomous:
                 from .autonomous import build_agent_graph
-                graph = build_agent_graph(chat, retrieve, max_retries, full_context=full_context)
+                graph = build_agent_graph(chat, retrieve, max_retries, full_context=full_context,
+                                          human_review=human_review)
             else:
                 graph = build_research_graph(None, embeddings, chat, k, mode, max_retries, use_tools,
                                              retrieve=retrieve if use_tools else open_index())

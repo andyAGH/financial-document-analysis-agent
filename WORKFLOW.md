@@ -2,7 +2,7 @@
 
 [Command guide](GUIDE.md#langgraph) | [Example paths](EXECUTION_PATHS.md) | [Developer walkthrough](LESSONS.md)
 
-The three research diagrams come from compiled graphs. The final overview shows how the optional conversation layer wraps the autonomous graph. Dashed edges show routing choices. Use the commands below with the [LangChain environment](GUIDE.md#optional-langchain-pipeline). Graph export works offline.
+Four diagrams come from compiled graphs, including the [human review variant](#autonomous-tools-with-human-review). The context and memory overview shows how the optional conversation layer wraps the autonomous graph. Dashed edges show routing choices. Use the commands below with the [LangChain environment](GUIDE.md#optional-langchain-pipeline). Graph export works offline.
 
 ## Direct retrieval
 
@@ -141,3 +141,37 @@ flowchart TD
 ```
 
 Within a question, the prompt can use shorter copies of older search results. Across questions, the agent starts with fresh evidence, calculation references and tool budgets. The SQLite conversation store is separate from both document indexes.
+
+## Autonomous tools with human review
+
+[Run this workflow](GUIDE.md#human-review). Clarification pauses inside ToolNode. The `approve_extension` node pauses before an over-budget call. Approval routes the original request to ToolNode. Denial ends the run. Repeated requests and further extensions are blocked.
+
+```mermaid
+---
+config:
+  flowchart:
+    curve: linear
+---
+graph TD;
+	__start__([<p>__start__</p>]):::first
+	agent(agent)
+	tools(tools<hr/><small><em>__tools = search_reports, calculate_ratio, ask_human</em></small>)
+	observe(observe)
+	validate_citations(validate_citations)
+	approve_extension(approve_extension)
+	__end__([<p>__end__</p>]):::last
+	__start__ --> agent;
+	agent -. &nbsp;stop&nbsp; .-> __end__;
+	agent -. &nbsp;review&nbsp; .-> approve_extension;
+	agent -. &nbsp;execute&nbsp; .-> tools;
+	agent -. &nbsp;finish&nbsp; .-> validate_citations;
+	approve_extension -. &nbsp;deny&nbsp; .-> __end__;
+	approve_extension -. &nbsp;approve&nbsp; .-> tools;
+	observe -. &nbsp;cancel&nbsp; .-> __end__;
+	observe -. &nbsp;continue&nbsp; .-> agent;
+	tools --> observe;
+	validate_citations --> __end__;
+	classDef default fill:#f2f0ff,line-height:1.2
+	classDef first fill-opacity:0
+	classDef last fill:#bfb6fc
+```
