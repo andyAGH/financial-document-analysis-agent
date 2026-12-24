@@ -41,6 +41,7 @@ class AutonomousTests(unittest.TestCase):
         revenue = Hit(1, "b", "report.pdf", 7, "Sales revenue 120")
         self.retrieve.invoke.side_effect = [{"hits": [income]}, {"hits": [revenue, income]}]
         self.model = self.chat.bind_tools.return_value
+        self.chat.bind.return_value.invoke.return_value = AIMessage(content='{"verdicts":["supported"]}')
 
     def execute(self, *turns, question="Calculate the margin", retries=1):
         self.model.invoke.side_effect = turns

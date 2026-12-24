@@ -17,6 +17,7 @@ The lessons follow the project as it developed. The current implementation inclu
 | [Context selection](src/financial_research_ai/agentic/context.py) | How the agent shortens previous search results without modifying stored hits |
 | [Conversation memory](src/financial_research_ai/agentic/memory.py) | Thread IDs, the three-exchange window and offline history |
 | [Memory tests](tests/test_memory.py) | Process restarts, separate threads and fresh citation IDs |
+| [Guardrails](src/financial_research_ai/agentic/guardrails.py) | Input screening, numeric checks and claim support |
 | [Human review](src/financial_research_ai/agentic/review.py) | Clarification, approval and resuming interrupted nodes |
 | [Autonomous tests](tests/test_autonomous.py) | Offline examples of overlapping searches, invalid references and budgets |
 
@@ -197,7 +198,7 @@ Compare `agentic ask --use-tools` with `agentic ask --autonomous` using the same
 1. **agent** sends the instructions, remaining budget, question and earlier messages. GPT can request a search, ask for a division or finish with a structured answer. The tool descriptions and instructions guide its choice. Python validates the request before execution.
 2. **tools** runs the requested function. Its ToolMessage has the original call ID. This ID links a request to its result.
 3. **observe** assigns stable passage IDs across searches and numbers calculator results. Updating the existing ToolMessage by message ID keeps one result per call. These references let GPT cite a passage or select a formula later.
-4. **agent** receives the updated history. When it returns an answer without a tool call, **validate_citations** checks the passage IDs, resolves calculation references and verifies that cited passages contain the operands. Python inserts the calculator's formula.
+4. **agent** receives the updated history. When it returns an answer without a tool call, **validate_citations** checks the passage IDs, resolves calculation references and verifies that cited passages contain the operands. Python inserts the calculator's formula. Phase 7H adds a [claim review](#phase-7h---guardrails-and-groundedness) before displaying cited answers.
 
 In one FY2026 run the agent searched, calculated, then finished. A different run could search again or stop earlier. A trace records observable actions. It cannot show the model's private reasoning.
 
@@ -236,3 +237,15 @@ Follow [review.py](src/financial_research_ai/agentic/review.py), [the agent](src
 **Python enforces the limit. The user decides whether to extend it.** The agent checks the proposed action against both limits before routing to ToolNode. An over-budget request goes to a separate node. Only a boolean true from the dedicated approval prompt unlocks the pending call. A clarification containing the word APPROVE has no authority.
 
 **Where the pause lives matters.** LangGraph restarts the interrupted node on resume. Both pauses occur after the planning call and before any paid retrieval for that request. The review graph uses a fresh in-memory checkpointer per CLI question. The outer SQLite graph retains the finished conversation. Closing the process discards pending approvals. Try the [review paths](EXECUTION_PATHS.md#human-review) and follow the call ID from request to result. A declined action has no tool result because it never executes.
+
+## Phase 7H - Guardrails and groundedness
+
+Compare [the checks](src/financial_research_ai/agentic/guardrails.py) with [their offline tests](tests/test_guardrails.py). The graph still uses the same nodes. Guards run at the boundaries where information enters another system.
+
+1. **Before memory or planning**, check the question and thread ID. Screen old exchanges before sending them to GPT. A rejected credential should never appear in the error text.
+2. **Before retrieval or tool execution**, validate model arguments. A tool name and a valid schema alone cannot establish whether its contents are safe. Human replies are screened before the agent receives them.
+3. **Before reranking**, screen passage text and filenames. Reranking can send a larger candidate set to the model than the final top five. Screening only the final five would be too late.
+4. **Before returning an autonomous answer**, check the IDs, calculator references and explicit percentages. A claim of 50% against a cited 5% can fail locally. A claim of a 5% decline against a 5% increase contains the right number but reverses its meaning.
+5. **Inside validate_citations**, a separate invocation without tools receives the question, claims, exact formulas and cited evidence. Each claim needs a supported verdict. The draft is withheld if the count differs or any verdict is uncertain or unsupported.
+
+The reviewer uses the same model family and may share its mistakes. It can assess support in the retrieved evidence but cannot establish the accuracy of the original financial report. A single successful example does not measure reliability across a dataset.

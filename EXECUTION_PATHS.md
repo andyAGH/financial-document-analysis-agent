@@ -159,3 +159,16 @@ With [`--autonomous --human-review`](GUIDE.md#human-review), the CLI can pause i
 | A tool request repeats or another extension is needed | No prompt | Python stops the run. |
 
 The [offline review tests](tests/test_review.py) simulate both prompt types. One test enters `APPROVE` as a clarification, then declines the actual budget prompt. Only the first search executes.
+
+## Claim verification
+
+These examples illustrate [agent guardrails](GUIDE.md#agent-guardrails) with synthetic evidence. Suppose the cited passage says revenue rose by 5% in FY2026.
+
+| Draft or event | Check | Outcome |
+|---|---|---|
+| Revenue rose by 50% | Local percentage comparison | Withhold the draft before the paid review |
+| Revenue fell by 5% | GPT checks direction as well as the figure | Withhold the draft if the reviewer rejects the claim |
+| Revenue rose by 5% | GPT checks the cited passage | Display the answer if all verdicts are supported |
+| The verifier returns fewer verdicts than claims | Python checks the response | Withhold the entire draft |
+
+The review runs inside `validate_citations`. A trace can show the same node sequence for a supported and an unsupported answer. Read the verdict to distinguish them.

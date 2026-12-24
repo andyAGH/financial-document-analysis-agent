@@ -13,6 +13,7 @@ from langsmith import tracing_context
 from openai import APIError
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from .guardrails import check_hits, check_question, screen
 from ..ask import FORMAT, INSTRUCTIONS
 from ..langchain_rag.ask import generation_cost, render_response, retrieval_chain
 from ..langchain_rag.models import chat_model
@@ -72,7 +73,9 @@ def build_search_tool(retrieve):
         """Find passages in indexed financial reports and return their text, filenames and PDF pages."""
         if retrieve is None:
             raise ValueError("Search execution is disabled for this tool definition.")
+        screen(query, limit=500)
         result = retrieve.invoke(query)
+        check_hits(result["hits"])
         passages = [{"id": i, "source": hit.source, "page": hit.page, "text": hit.text}
                     for i, hit in enumerate(result["hits"], 1)]
         # The model can receive the JSON. Python keeps the original hits for citations.
@@ -115,8 +118,7 @@ def bind_report_tool(chat, *, allow_ratio=False):
 
 def request_plan(bound_chat, question, *, allow_ratio=False):
     """One model call. Return the AIMessage so its usage and call ID are preserved."""
-    if not question.strip():
-        raise ValueError("Provide a nonempty question.")
+    check_question(question)
     ratio_rule = (
         "Use calculate_ratio for a single division or margin when both amounts are explicitly "
         "given in the same units. Copy numbers as decimal strings without thousands separators. "
@@ -161,6 +163,9 @@ def proposed_call(message, *, allow_ratio=False, allow_human=False):
         if call["name"] == "calculate_ratio":
             raise ValueError("Invalid ratio arguments.") from None
         raise ValueError("Invalid search arguments. No tool executed.") from None
+    screen(call["id"], limit=256)
+    for value in arguments.model_dump().values():
+        screen(value, limit=500)
     return {"name": call["name"], "args": arguments.model_dump(), "id": call["id"]}
 
 
@@ -227,6 +232,7 @@ def execute_turn(chat, question, directory=None, k=5, trace=False):
         result,
     ])
     answer = render_response({"response": response, "hits": hits})
+    screen(answer)
     return answer, [plan, response]
 
 

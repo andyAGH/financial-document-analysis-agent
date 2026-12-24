@@ -44,6 +44,7 @@ class ReviewTests(unittest.TestCase):
         self.root = Path(self.enterContext(TemporaryDirectory()))
         self.chat, self.retrieve = Mock(), Mock()
         self.model = self.chat.bind_tools.return_value
+        self.chat.bind.return_value.invoke.return_value = AIMessage(content='{"verdicts":["supported"]}')
         self.retrieve.invoke.return_value = {"hits": [Hit(1, "a", "report.pdf", 3, "Revenue 120")]}
         self.graph = build_agent_graph(self.chat, self.retrieve, 0, human_review=True)
         self.prompt = self.enterContext(patch("builtins.input", return_value=""))

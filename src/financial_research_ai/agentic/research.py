@@ -21,6 +21,7 @@ from ..embeddings import PRICE_PER_MILLION
 from ..langchain_rag.splitter import token_count
 from ..ask import render_answer
 from .evidence import REASONS, assess, evidence_checker, evidence_payload, query_rewriter
+from .guardrails import check_hits, check_question, check_units, screen
 from .state import ResearchState, matched_tool_result, merge_results, normalize_query
 from .tools import (bind_report_tool, build_search_tool, calculate_ratio, proposed_call,
                     request_plan, validate_operands)
@@ -47,7 +48,7 @@ def build_research_graph(store, embeddings, chat, k=5, mode="vector", max_retrie
     if max_retries not in range(4):
         raise ValueError("Use 0 to 3 extra searches.")
     if retrieve is None:
-        retrieve = retrieval_chain(store, embeddings, k, mode, chat=chat, allow_empty=True)
+        retrieve = retrieval_chain(store, embeddings, k, mode, chat=chat, allow_empty=True, check_passages=check_hits)
     check = evidence_checker(chat, use_tools)
     rewrite = query_rewriter(chat)
     generate = generation_chain(chat)
@@ -93,6 +94,7 @@ def build_research_graph(store, embeddings, chat, k=5, mode="vector", max_retrie
             return {"messages": [plan], "answer": answer, "searches": previous,
                     "hits": state.get("hits", [])}
         if call["name"] == "calculate_ratio":
+            check_units(state["question"])
             validate_operands(call["args"], state["question"])
             return {"messages": [plan], "repeated": False}
         query = call["args"]["query"]
@@ -120,7 +122,10 @@ def build_research_graph(store, embeddings, chat, k=5, mode="vector", max_retrie
 
     def retrieve_documents(state: ResearchState):
         query = state.get("query", state["question"])
-        return merge_results(state, query, retrieve.invoke(query))
+        check_question(query)
+        result = retrieve.invoke(query)
+        check_hits(result["hits"])
+        return merge_results(state, query, result)
 
     def check_evidence(state: ResearchState):
         if not state["hits"]:
@@ -142,6 +147,7 @@ def build_research_graph(store, embeddings, chat, k=5, mode="vector", max_retrie
             raise ValueError("Unreadable query rewrite. Search stopped.") from None
         if not isinstance(query, str) or not query.strip() or len(query) > 500:
             raise ValueError("Invalid query rewrite. Search stopped.")
+        screen(query, limit=500)
         query = " ".join(query.split())
         previous = {normalize_query(q) for q in state["searches"]}
         return {"query": query, "repeated": query.casefold() in previous,
@@ -170,7 +176,9 @@ def build_research_graph(store, embeddings, chat, k=5, mode="vector", max_retrie
             ]
             answer = render_answer({"statements": statements, "incomplete": False}, state["hits"])
             return {"answer": answer}
-        return {"answer": render_response(state)}
+        answer = render_response(state)
+        screen(answer)
+        return {"answer": answer}
 
     builder = StateGraph(ResearchState)
     builder.add_node("generate_answer", generate_answer)
@@ -216,6 +224,7 @@ def build_research_graph(store, embeddings, chat, k=5, mode="vector", max_retrie
 
 
 def run_graph(graph, question, trace=False, path_output: Path | None = None, *, recent=None):
+    check_question(question)
     initial = {"question": question}
     if recent:
         initial["recent"] = recent
@@ -266,6 +275,9 @@ def run_graph(graph, question, trace=False, path_output: Path | None = None, *, 
                 print(f"  {update['decision']} | IDs {update['evidence_ids']}", flush=True)
             if "calculations" in update:
                 print(f"  Calculation {len(update['calculations'])}: {update['calculations'][-1][1]}", flush=True)
+            if "verification" in update:
+                verdict = "withheld" if update.get("stopped") else "supported"
+                print(f"  Groundedness review: {verdict}", flush=True)
             if "response" in update:
                 usage = update["response"].usage_metadata
                 if usage:
@@ -293,6 +305,8 @@ def show_research_usage(result, mode):
              "Reranking": result.get("rerank_costs", []),
              "Evidence check": [generation_cost(m) for m in result.get("checks", [])],
              "Query rewrite": [generation_cost(m) for m in result.get("rewrites", [])]}
+    if "verification" in result:
+        costs["Groundedness review"] = [generation_cost(result["verification"])]
     if "response" in result:
         costs["Generation"] = [generation_cost(result["response"])]
     elif "calculation" in result:
@@ -311,6 +325,7 @@ def show_research_usage(result, mode):
 def ask(question: str, k: int, mode: str, directory: Path | None, trace: bool, max_retries=1,
         path_output: Path | None = None, use_tools=False, autonomous=False, full_context=False, thread_id=None,
         human_review=False):
+    check_question(question)
     question = question.strip()
     if human_review and not autonomous:
         raise ValueError("--human-review requires --autonomous.")
@@ -327,7 +342,7 @@ def ask(question: str, k: int, mode: str, directory: Path | None, trace: bool, m
             @lru_cache(maxsize=1)
             def open_index():
                 store, count = existing_store(directory or DIRECTORY, embeddings)
-                return retrieval_chain(store, embeddings, min(k, count), mode, chat=chat, allow_empty=True)
+                return retrieval_chain(store, embeddings, min(k, count), mode, chat=chat, allow_empty=True, check_passages=check_hits)
 
             # A calculator-only question needs no Chroma index.
             retrieve = RunnableLambda(lambda query: open_index().invoke(query))

@@ -2,7 +2,9 @@
 
 The [16 questions](toyota.json) cover 13 answerable cases and three abstention checks. Each configuration ran once at K = 5 on the same two reports. The 96 runs used up to five concurrent workers, so timings include API and concurrency effects.
 
-These results cover SDK and LangChain retrieval and answering. The LangGraph modes have separate [offline tests](../GUIDE.md#offline-tests). This benchmark excludes tool selection, retries, calculator accuracy, context filtering, conversation memory and human review. [Review tests](../tests/test_review.py) check interruption, approval and cancellation using simulated input. They do not measure how often GPT asks an appropriate clarification. The [context example](../LESSONS.md#phase-7d---managing-context-across-agent-turns) compares search text sent during one run. It does not estimate average cost savings or answer accuracy.
+These results cover SDK and LangChain retrieval and answering. The LangGraph modes have separate [offline tests](../GUIDE.md#offline-tests). This benchmark excludes tool selection, retries, calculator accuracy, context filtering, conversation memory, human review and Phase 7H guardrails. [Review tests](../tests/test_review.py) check interruption, approval and cancellation using simulated input. They do not measure how often GPT asks an appropriate clarification. The [context example](../LESSONS.md#phase-7d---managing-context-across-agent-turns) compares search text sent during one run. It does not estimate average cost savings or answer accuracy.
+
+The benchmark judge grades an answer after generation. The autonomous agent instead runs a [claim review](../GUIDE.md#agent-guardrails) before releasing a cited answer. Its extra latency and API charges are outside these results. [Offline guardrail tests](../tests/test_guardrails.py) check blocking behaviour with simulated verdicts. They do not measure the live reviewer's accuracy.
 
 ## Retrieval
 

@@ -7,6 +7,8 @@ from langchain_core.tools import tool
 from langgraph.types import Command, interrupt
 from pydantic import BaseModel, ConfigDict, Field
 
+from .guardrails import screen
+
 
 class Clarification(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
@@ -19,6 +21,7 @@ def ask_human(question: str) -> str:
     reply = interrupt({"kind": "clarify", "question": question})
     if not isinstance(reply, str) or len(reply) > 500:
         raise ValueError("Invalid clarification.")
+    screen(reply, limit=500)
     return reply.strip()
 
 

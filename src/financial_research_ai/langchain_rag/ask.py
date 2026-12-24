@@ -52,7 +52,7 @@ def rerank_chain(chat, k):
     return RunnableLambda(rerank)
 
 
-def retrieval_chain(store, embeddings, k, mode="vector", *, allow_empty=False, chat=None):
+def retrieval_chain(store, embeddings, k, mode="vector", *, allow_empty=False, chat=None, check_passages=None):
     reranking = mode == "rerank"
     if reranking and (chat is None or not 1 <= k <= 20):
         raise ValueError("Reranking requires a chat model and K between 1 and 20.")
@@ -62,6 +62,9 @@ def retrieval_chain(store, embeddings, k, mode="vector", *, allow_empty=False, c
                           mode="hybrid" if reranking else mode, shortlist=reranking)
         hits = [Hit(score, doc.id, doc.metadata["source"], doc.metadata["page"], doc.page_content)
                 for doc, score in pairs]
+        # Screening must precede the optional paid reranker.
+        if check_passages is not None:
+            check_passages(hits)
         if not hits and not allow_empty:
             raise ValueError("No passages retrieved. No answer generated.")
         return {"question": question, "hits": hits}

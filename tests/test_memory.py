@@ -29,6 +29,7 @@ class MemoryTests(unittest.TestCase):
         self.db = self.root / ".checkpoints" / "conversations.sqlite3"
         self.chat, self.retrieve = Mock(), Mock()
         self.model = self.chat.bind_tools.return_value
+        self.chat.bind.return_value.invoke.return_value = AIMessage(content='{"verdicts":["supported"]}')
         self.graph = build_agent_graph(self.chat, self.retrieve)
 
     def turn(self, question, thread="toyota", trace=False):

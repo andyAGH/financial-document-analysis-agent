@@ -232,6 +232,30 @@ Use `--autonomous` for model-selected actions, `--use-tools` for controlled tool
 
 The autonomous mode allows up to five tool calls, including at most one initial search plus `--max-retries` extra searches (0 to 3, default 1). Repeated requests always stop execution. Without human review, reaching a limit blocks the next action that would exceed it. Each model turn includes previous tool results and can incur additional token charges. Use `--path-output reports/agent-path.md` to save a new execution diagram.
 
+### Agent guardrails
+
+Checks run automatically. Use `--trace` to see the decision and `Groundedness review estimate` for the extra API cost.
+
+```powershell
+& $lc -m financial_research_ai.agentic ask "Calculate Toyota's FY2026 consolidated operating margin from operating income and sales revenues." --autonomous --mode hybrid --trace
+& $lc -m unittest discover -s tests -p test_guardrails.py -v
+```
+
+The first command uses paid API calls. The second runs offline with synthetic data.
+
+A trace showing `Groundedness review: supported` means the reviewer accepted every cited claim. If it says `withheld`, inspect the [example paths](EXECUTION_PATHS.md#claim-verification) and check the source report. Retry with a specific company, period and metric. A local check can also stop the command before a review takes place.
+
+| Boundary | Behaviour |
+|---|---|
+| Agent input | Keep questions within 2,000 characters. Avoid credentials in questions, thread IDs and clarification replies. |
+| Retrieval | The agent rejects a suspicious batch before reranking or sending the passages to the answer model. Check the indexed source if a legitimate passage is flagged. |
+| Arithmetic | Supply amounts in compatible units. The agent rejects common mixed currencies and scale labels and checks that calculator inputs occur in the supplied data. |
+| Autonomous output | The agent checks citation and calculation references, then sends the cited passages and claims for one separate GPT review. An unsupported, uncertain or malformed verdict withholds the draft. |
+
+The extra review applies to `agentic ask --autonomous` including human review. Direct retrieval, controlled tools, standalone calculations from user inputs and empty answers do not incur that review call. If a local check fails, earlier API calls may still incur charges.
+
+Pattern checks can miss disguised instructions and may flag legitimate text. They do not inspect files before indexing or remove previously saved data. Do not enter secrets in the terminal or index confidential documents without permission. Verify high-impact figures against the report.
+
 ### Human review
 
 Use an interactive PowerShell session. The diagram command works offline. The question below uses paid API calls. Add `--human-review` to `--autonomous` for clarification and optional budget extensions.

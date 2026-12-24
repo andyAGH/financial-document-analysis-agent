@@ -90,6 +90,8 @@ graph TD;
 
 ## Autonomous tools
 
+In both autonomous variants, [guardrails](GUIDE.md#agent-guardrails) run inside the existing workflow. The final `validate_citations` node performs a separate claim review when an answer cites report passages.
+
 Both tools remain available on each turn. The agent sees tool results before choosing another action or returning an answer for validation.
 
 ```powershell
@@ -127,7 +129,7 @@ This overview shows the data flow for [a threaded question](GUIDE.md#persistent-
 
 ```mermaid
 flowchart TD
-    Q[Question and thread ID] --> L[Load conversation]
+    Q[Screen question and thread ID] --> L[Load conversation]
     DB[(SQLite checkpoints)] --> L
     L --> P[Prepare prompt with up to three prior exchanges]
     P --> A[Autonomous agent]
@@ -136,11 +138,14 @@ flowchart TD
     S --> F[Select search text for the next request]
     F --> P
     A -->|Finish| V[Validate references]
-    V --> W[Save question and answer]
+    V -->|Report claims| G[Review cited claims]
+    G -->|Supported| W[Save question and answer]
+    G -->|Withheld| H[Keep rejected draft out of history]
+    V -->|No report claims| W
     W --> DB
 ```
 
-Within a question, the prompt can use shorter copies of older search results. Across questions, the agent starts with fresh evidence, calculation references and tool budgets. The SQLite conversation store is separate from both document indexes.
+Within a question, the prompt can use shorter copies of older search results. Across questions, the agent starts with fresh evidence, calculation references and tool budgets. The SQLite conversation store is separate from both document indexes. A standard threaded run can save the withholding notice. A stopped human-review run skips the exchange. Neither stores the rejected draft as the answer.
 
 ## Autonomous tools with human review
 

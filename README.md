@@ -14,7 +14,7 @@ Search financial PDFs, calculate ratios and check answers against cited pages. C
 
 | Reference | What you will find |
 |---|---|
-| [Command guide](GUIDE.md) | Installation, commands, options and offline tests |
+| [Command guide](GUIDE.md) | Installation, commands, guardrails and offline tests |
 | [LangGraph workflow](WORKFLOW.md) | Compiled graphs for direct retrieval, controlled tools and autonomous runs with or without human review |
 | [Execution paths](EXECUTION_PATHS.md) | Example runs with retries, tool calls and stop conditions |
 | [LangGraph lessons](LESSONS.md) | Developer walkthroughs of agent loops, context selection and memory |
@@ -22,11 +22,14 @@ Search financial PDFs, calculate ratios and check answers against cited pages. C
 
 ## How it works
 
-The autonomous LangGraph agent uses the LangChain index. It sends the current question on every GPT call. A thread ID adds up to three previous exchanges from SQLite.
+The autonomous LangGraph agent uses the LangChain index. Each planning turn includes the current question. A thread ID adds up to three previous exchanges from SQLite.
 
 ```mermaid
 flowchart TD
-    Start([START]) --> Q[Current user question]
+    Start([START]) --> Input[Screen question and thread ID]
+    Input -->|Pass| Q[Current user question]
+    Input -->|Blocked| Block[Stop without displaying a draft]
+    Block --> Done([END])
     Q --> Thread{Thread ID supplied?}
     Thread -->|Yes| Load[Load up to three previous exchanges]
     DB[(SQLite checkpoints)] -.-> Load
@@ -44,16 +47,18 @@ flowchart TD
     Tools -->|Review enabled| Clarify[ask_human]
     Clarify -->|Reply| Result[ToolMessage]
     Clarify -->|Cancel| Cancel
-    Cancel --> Done([END])
+    Cancel --> Done
     Tools --> Search[search_reports]
     Tools --> Ratio[calculate_ratio]
     Search --> Mode{Retrieval mode}
     Mode -->|Vector| Vector[ChromaDB vector search]
     Mode -->|Keyword| BM[BM25]
     Mode -->|Hybrid or rerank| Fusion[Combine vector and BM25 ranks with RRF]
-    Fusion --> Rank[Optional GPT reranking]
-    Vector --> Result
-    BM --> Result
+    Fusion --> Screen{Screen retrieved passages}
+    Vector --> Screen
+    BM --> Screen
+    Screen -->|Suspicious| Block
+    Screen -->|Pass| Rank[Optional GPT reranking]
     Rank --> Result
     Ratio --> Math[Python decimal arithmetic]
     Math --> Result
@@ -61,7 +66,11 @@ flowchart TD
     Observe --> Context[Filter older search results for the next call]
     Context --> Build
     Agent -->|Finish| Validate[Validate citations and calculation references]
-    Validate --> Answer[Final answer]
+    Validate -->|Invalid references or figures| Block
+    Validate -->|Report claims| Review[Check each claim against cited passages]
+    Validate -->|No report claims| Answer[Final answer]
+    Review -->|All supported| Answer
+    Review -->|Unsupported or inconclusive| Stop
     Check -->|Repeat or hard stop| Stop[Withhold answer and report the reason]
     Stop -->|Review enabled| Done
     Stop -->|Standard run| Persist{Thread ID supplied?}
@@ -76,7 +85,9 @@ The diagram follows one question from start to finish. See [WORKFLOW.md](WORKFLO
 
 Both pipelines support keyword search (BM25), semantic search and hybrid search. Hybrid search combines keyword and semantic rankings. An optional GPT step reads the shortlist and reorders it before answering.
 
-Python checks that citation IDs refer to retrieved passages. Review the cited pages to verify the claims.
+### Answer verification
+
+Python checks citation IDs and calculator references. For autonomous answers with report claims, one additional paid GPT call checks each claim against its cited evidence. The agent withholds the draft unless every verdict is supported. Inspect the source pages before relying on a figure. [Guardrail coverage and limits](GUIDE.md#agent-guardrails)
 
 ## Run either pipeline
 

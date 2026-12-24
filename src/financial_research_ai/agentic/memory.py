@@ -8,6 +8,8 @@ from typing import NotRequired, TypedDict
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 
+from .guardrails import check_question, screen
+
 DATABASE = Path(".checkpoints/conversations.sqlite3")
 RECENT_TURNS = 3
 
@@ -19,6 +21,7 @@ class Conversation(TypedDict):
 
 
 def thread_config(thread_id):
+    screen(thread_id, limit=64)
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", thread_id):
         raise ValueError("Use a thread ID of 1-64 letters, digits, dots, underscores or hyphens, starting with a letter or digit.")
     return {"configurable": {"thread_id": thread_id}}
@@ -41,6 +44,7 @@ def conversation_graph(saver, answer):
 def ask_thread(graph, question, thread_id, trace=False, path_output=None, database=DATABASE):
     from .research import run_graph
 
+    check_question(question)
     config = thread_config(thread_id)
     result = {}
 
@@ -50,6 +54,7 @@ def ask_thread(graph, question, thread_id, trace=False, path_output=None, databa
         result.update(run_graph(graph, prompt, trace, path_output, recent=recent))
         # Keep the clarification with the original question for future follow-ups.
         details = "".join("\nClarification: " + text for text in result.get("clarifications", []))
+        screen(result["answer"])
         return {"question": prompt + details, "answer": result["answer"]}
 
     try:
