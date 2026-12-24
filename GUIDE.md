@@ -46,6 +46,7 @@ Set `OPENAI_API_KEY` in your environment before using OpenAI. SDK commands that 
 | Display passages | `search` | `search` | — |
 | Generate a cited answer | `ask` | `ask` | `ask` |
 | Inspect, plan or run report search | - | - | `tool` |
+| Read saved conversations | - | - | `history` |
 | Export workflow | - | - | `graph` |
 | Run benchmarks | `evaluate` | `evaluate` | — |
 
@@ -142,7 +143,10 @@ Use `$lc` from [PowerShell session](#powershell-session). Index the reports with
 | `ask` | No workflow flag | Search the index, check evidence and retry if needed |
 | `ask` | `--use-tools` | Run the controlled search and calculator workflow |
 | `ask` | `--autonomous` | Let GPT select each tool or finish |
-| `graph` | Same options as `ask` | Export the selected workflow offline |
+| `ask` | `--autonomous --thread-id ID` | Save a conversation or continue it across restarts |
+| `ask` | `--autonomous --full-context` | Resend complete search results for this question |
+| `history` | `--thread-id ID` | Print completed exchanges offline |
+| `graph` | `--use-tools`, `--autonomous` or neither | Export the selected workflow offline |
 
 For `ask`, use `--directory DIR` to select a Chroma index. Add `--trace` to inspect the run. Traces can include queries, report filenames and calculated amounts. Keep them private when working with confidential documents.
 
@@ -226,6 +230,34 @@ Each rewrite and each nonempty evidence check uses GPT. Retries also repeat the 
 Use `--autonomous` for model-selected actions, `--use-tools` for controlled tool routing, or neither for direct retrieval. Choose one mode per run. The diagram runs offline. The question requires an API key and an existing index for report searches.
 
 The autonomous mode allows up to five tool calls, including at most one initial search plus `--max-retries` extra searches (0 to 3, default 1). Repeated requests and over-budget actions stop execution. Each model turn includes previous tool results and can incur additional token charges. Use `--path-output reports/agent-path.md` to save a new execution diagram.
+
+### Persistent conversations
+
+From the repository root, install or update the [LangChain environment](#optional-langchain-pipeline) and use the same thread ID for related questions. Each command can run in a separate Python process.
+
+```powershell
+& $lc -m financial_research_ai.agentic ask "What were Toyota's consolidated sales revenues in FY2026 in million yen?" --autonomous --mode hybrid --thread-id toyota-sales --trace
+& $lc -m financial_research_ai.agentic ask "And what about the previous year?" --autonomous --mode hybrid --thread-id toyota-sales --trace
+& $lc -m financial_research_ai.agentic history --thread-id toyota-sales
+```
+
+The two questions use paid API calls. History displays completed exchanges offline. Choose a different ID for a new conversation or omit `--thread-id` to run without persistent memory. IDs are case-sensitive and accept 1 to 64 ASCII letters, digits, dots, underscores and hyphens, starting with a letter or digit. Run one question at a time per thread.
+
+The first threaded question creates `.checkpoints/conversations.sqlite3` under the working directory. Keep using the same directory. The database can contain readable questions, answers, intermediate input checkpoints and sensitive figures. Keep the entire directory private, including SQLite sidecar files. Git ignores this directory, but cloud sync services may copy it. Thread IDs separate histories and do not restrict access.
+
+Up to three recent completed exchanges are sent to OpenAI with each agent turn. Earlier turns remain available through `history`. The `--full-context` flag only affects search results in the current question. The trace and execution diagram show the inner research workflow.
+
+### Compare autonomous context settings
+
+The default sends each new search in full. Later turns keep full passages containing calculator inputs and short excerpts from the first two results of each earlier search. Use `--full-context` with `--autonomous` to send all previous results again, especially for comparisons across multiple reports.
+
+```powershell
+$margin = "Calculate Toyota's FY2026 consolidated operating margin using operating income and sales revenues from the annual results."
+& $lc -m financial_research_ai.agentic ask $margin --mode hybrid --autonomous --trace
+& $lc -m financial_research_ai.agentic ask $margin --mode hybrid --autonomous --trace --full-context
+```
+
+Both commands make paid requests and may retrieve different passages. The search payload estimate compares the outgoing search JSON with the full JSON for the same history. It excludes tool schemas, instructions, other messages and outputs. Use the API usage estimate for cost.
 
 ### Choose report search or ratio calculation with ToolNode
 

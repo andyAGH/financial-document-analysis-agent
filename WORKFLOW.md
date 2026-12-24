@@ -2,7 +2,7 @@
 
 [Command guide](GUIDE.md#langgraph) | [Example paths](EXECUTION_PATHS.md) | [Developer walkthrough](LESSONS.md)
 
-Each diagram comes from a compiled graph. Dashed edges show routing choices. Use the commands below with the [LangChain environment](GUIDE.md#optional-langchain-pipeline). Graph export works offline.
+The three research diagrams come from compiled graphs. The final overview shows how the optional conversation layer wraps the autonomous graph. Dashed edges show routing choices. Use the commands below with the [LangChain environment](GUIDE.md#optional-langchain-pipeline). Graph export works offline.
 
 ## Direct retrieval
 
@@ -120,3 +120,24 @@ graph TD;
 	classDef first fill-opacity:0
 	classDef last fill:#bfb6fc
 ```
+
+## Context and memory
+
+This overview shows the data flow for [a threaded question](GUIDE.md#persistent-conversations). The offline graph command shows the inner research graph.
+
+```mermaid
+flowchart TD
+    Q[Question and thread ID] --> L[Load conversation]
+    DB[(SQLite checkpoints)] --> L
+    L --> P[Prepare prompt with up to three prior exchanges]
+    P --> A[Autonomous agent]
+    A -->|Request tool| T[Search or calculate]
+    T --> S[Keep full results in current state]
+    S --> F[Select search text for the next request]
+    F --> P
+    A -->|Finish| V[Validate references]
+    V --> W[Save question and answer]
+    W --> DB
+```
+
+Within a question, the prompt can use shorter copies of older search results. Across questions, the agent starts with fresh evidence, calculation references and tool budgets. The SQLite conversation store is separate from both document indexes.

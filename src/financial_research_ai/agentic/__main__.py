@@ -40,11 +40,15 @@ def main():
     margin.add_argument("--operating-income", type=amount, required=True)
     margin.add_argument("--trace", action="store_true", help="Show state snapshots")
     research = commands.add_parser("ask", help="Answer a question using indexed reports")
+    history_cmd = commands.add_parser("history", help="Read completed exchanges from SQLite offline")
+    history_cmd.add_argument("--thread-id", required=True)
     research.add_argument("question")
+    research.add_argument("--thread-id", help="Persist an autonomous conversation under this ID")
     research_mode = research.add_mutually_exclusive_group()
     research_mode.add_argument("--autonomous", action="store_true", help="Let GPT choose each next action")
     research_mode.add_argument("--use-tools", action="store_true", help="Let GPT choose report search or ratio calculation")
     research.add_argument("--mode", choices=("vector", "bm25", "hybrid", "rerank"), default="vector")
+    research.add_argument("--full-context", action="store_true", help="Resend full search history with --autonomous")
     research.add_argument("--top-k", type=int, default=5)
     research.add_argument("--max-retries", type=int, choices=range(4), default=1,
                           help="Extra searches after insufficient evidence (default 1)")
@@ -86,14 +90,29 @@ def main():
         except (ValueError, OSError) as error:
             parser.error(str(error))
         return
+    if args.command == "history":
+        from .memory import history
+        try:
+            turns = history(args.thread_id)
+        except (ValueError, OSError) as error:
+            parser.error(str(error))
+        if not turns:
+            print("No completed turns for this thread.")
+        for number, turn in enumerate(turns, 1):
+            print(f"{number}. {turn['question']}\n{turn['answer']}\n")
+        return
     if args.command == "ask":
+        if args.thread_id is not None and not args.autonomous:
+            parser.error("--thread-id requires --autonomous.")
+        if args.full_context and not args.autonomous:
+            parser.error("--full-context requires --autonomous.")
         if not os.getenv("OPENAI_API_KEY", "").strip():
             parser.error("Set OPENAI_API_KEY before asking.")
         from .research import ask
 
         try:
             ask(args.question, args.top_k, args.mode, args.directory, args.trace, args.max_retries,
-                args.path_output, args.use_tools, args.autonomous)
+                args.path_output, args.use_tools, args.autonomous, args.full_context, args.thread_id)
         except (ValueError, OSError) as error:
             parser.error(str(error))
         return

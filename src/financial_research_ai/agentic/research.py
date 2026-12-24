@@ -215,8 +215,10 @@ def build_research_graph(store, embeddings, chat, k=5, mode="vector", max_retrie
     return builder.compile()
 
 
-def run_graph(graph, question, trace=False, path_output: Path | None = None):
+def run_graph(graph, question, trace=False, path_output: Path | None = None, *, recent=None):
     initial = {"question": question}
+    if recent:
+        initial["recent"] = recent
     if not trace and path_output is None:
         return graph.invoke(initial)
     from .visualize import check_output, execution_mermaid, save_diagram
@@ -237,6 +239,9 @@ def run_graph(graph, question, trace=False, path_output: Path | None = None):
             if not trace:
                 continue
             print(f"{node} | added {', '.join(update)}", flush=True)
+            if "context_stats" in update:
+                stats = update["context_stats"][-1]
+                print(f"  Search payload estimate: {stats['sent']} of {stats['original']} tokens", flush=True)
             if "query" in update:
                 print(f"  Search query: {update['query']}", flush=True)
             if "messages" in update and node != "observe":
@@ -269,6 +274,11 @@ def run_graph(graph, question, trace=False, path_output: Path | None = None):
 
 
 def show_research_usage(result, mode):
+    stats = result.get("context_stats", [])
+    if stats:
+        original = sum(turn["original"] for turn in stats)
+        sent = sum(turn["sent"] for turn in stats)
+        print(f"Search payload across turns: {sent} of {original} estimated tokens ({original-sent} omitted)")
     queries = result["searches"]
     tokens = 0 if mode == "bm25" else sum(token_count(q) for q in queries)
     costs = {"Embedding": [tokens * PRICE_PER_MILLION / 1_000_000],
@@ -293,8 +303,10 @@ def show_research_usage(result, mode):
 
 
 def ask(question: str, k: int, mode: str, directory: Path | None, trace: bool, max_retries=1,
-        path_output: Path | None = None, use_tools=False, autonomous=False):
+        path_output: Path | None = None, use_tools=False, autonomous=False, full_context=False, thread_id=None):
     question = question.strip()
+    if thread_id is not None and not autonomous:
+        raise ValueError("--thread-id requires --autonomous.")
     if autonomous and use_tools:
         raise ValueError("Choose only one tool workflow.")
     if not question or k < 1 or (mode == "rerank" and k > 20):
@@ -312,11 +324,15 @@ def ask(question: str, k: int, mode: str, directory: Path | None, trace: bool, m
             retrieve = RunnableLambda(lambda query: open_index().invoke(query))
             if autonomous:
                 from .autonomous import build_agent_graph
-                graph = build_agent_graph(chat, retrieve, max_retries)
+                graph = build_agent_graph(chat, retrieve, max_retries, full_context=full_context)
             else:
                 graph = build_research_graph(None, embeddings, chat, k, mode, max_retries, use_tools,
                                              retrieve=retrieve if use_tools else open_index())
-            result = run_graph(graph, question, trace, path_output)
+            if thread_id is None:
+                result = run_graph(graph, question, trace, path_output)
+            else:
+                from .memory import ask_thread
+                result = ask_thread(graph, question, thread_id, trace, path_output)
     except APIError as exc:
         raise ValueError(f"OpenAI request failed ({type(exc).__name__}, HTTP "
                          f"{getattr(exc, 'status_code', 'unavailable')}).") from None

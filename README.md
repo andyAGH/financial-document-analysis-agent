@@ -17,7 +17,7 @@ Search financial PDFs, calculate ratios and check answers against cited pages. C
 | [Command guide](GUIDE.md) | Installation, commands, options and offline tests |
 | [LangGraph workflow](WORKFLOW.md) | Compiled graphs for all three research modes |
 | [Execution paths](EXECUTION_PATHS.md) | Example runs with retries, tool calls and stop conditions |
-| [LangGraph lessons](LESSONS.md) | Developer walkthroughs of state, tool selection and agent loops |
+| [LangGraph lessons](LESSONS.md) | Developer walkthroughs of agent loops, context selection and memory |
 | [Benchmark results](eval/RESULTS.md) | Retrieval quality, answer accuracy and latency across six configurations |
 
 ## How it works
@@ -31,7 +31,10 @@ flowchart LR
     S --> G[Answer with citations]
     B --> T[LangGraph agent]
     T --> R[Report search or ratio calculation]
-    R --> T
+    R --> F[Select context for the next call]
+    F --> T
+    M[(SQLite conversation checkpoints)] -. Recent exchanges .-> T
+    C -. Save completed turn .-> M
     T --> C[Validate references]
 ```
 
@@ -87,7 +90,20 @@ $margin = "Calculate Toyota's FY2026 consolidated operating margin from operatin
 & $lc -m financial_research_ai.agentic graph --autonomous
 ```
 
-The first command uses paid API calls. The second prints an offline diagram. Autonomous runs allow five tool calls and two searches by default. [Compare the execution paths](EXECUTION_PATHS.md).
+The question uses paid API calls. The diagram runs offline. The agent can make up to five tool calls, including two searches by default.
+
+### Context and conversation memory
+
+- **Within a question**, GPT sees each new search in full. Later calls can use shorter excerpts while Python retains the original passages for citation checks. [Compare context settings](GUIDE.md#compare-autonomous-context-settings).
+- **Across questions**, add `--thread-id` to save a conversation in SQLite. GPT receives up to three previous exchanges on each call. Omit the flag for a standalone question.
+
+```powershell
+& $lc -m financial_research_ai.agentic ask $margin --autonomous --mode hybrid --thread-id toyota
+& $lc -m financial_research_ai.agentic ask "What about the previous year?" --autonomous --mode hybrid --thread-id toyota
+& $lc -m financial_research_ai.agentic history --thread-id toyota
+```
+
+Run from the same directory after restarting Python. The history command works offline. [Storage and privacy details](GUIDE.md#persistent-conversations).
 
 ## Evaluation summary
 

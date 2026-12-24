@@ -64,6 +64,39 @@ class AutonomousTests(unittest.TestCase):
         self.assertEqual([p["id"] for p in json.loads(results[1].content)], [2, 1])
         self.assertIn("17.50%", results[2].content)
 
+    def test_compact_history_keeps_low_ranked_inputs_and_original_state(self):
+        from financial_research_ai.agentic.context import model_history
+        filler = "Other disclosures. " * 80
+        hits = [Hit(1, str(i), "annual.pdf", i, filler) for i in range(1, 6)]
+        hits[3] = Hit(1, "4", "annual.pdf", 4, filler + "Income 21" + " " + filler)
+        hits[4] = Hit(1, "5", "annual.pdf", 5, filler + "Revenue 120")
+        self.retrieve.invoke.side_effect = [{"hits": hits}]
+        state = self.execute(search("margin"), ratio(), finish([4, 5], 1))
+        first = self.model.invoke.call_args_list[1].args[0][-1]
+        later = self.model.invoke.call_args_list[2].args[0][3]
+        self.assertEqual(len(json.loads(first.content)), 5)
+        self.assertEqual(first.content, state["messages"][1].content)
+        self.assertEqual(first.tool_call_id, later.tool_call_id)
+        self.assertEqual([p["id"] for p in json.loads(later.content)], [1, 2, 4, 5])
+        self.assertIn("Income 21", later.content)
+        self.assertIn("Revenue 120", later.content)
+        self.assertLess(state["context_stats"][-1]["sent"], state["context_stats"][-1]["original"])
+        self.assertIn("17.50%", state["answer"])
+        history, stats = model_history(state, full_context=True)
+        self.assertEqual(history[1].content, first.content)
+        self.assertEqual(stats["sent"], stats["original"])
+
+    def test_amount_matching_preserves_signs_and_grouped_decimals(self):
+        from decimal import Decimal
+        from financial_research_ai.agentic.context import excerpt
+        text = "12,345.67 " + ("other " * 100) + "loss -2,345.67"
+        snippet, matched = excerpt(text, {Decimal("-2345.67")}, set())
+        self.assertTrue(matched)
+        self.assertIn("-2,345.67", snippet)
+        self.assertEqual(snippet, text)
+        _, matched = excerpt(text, {Decimal("2345.67")}, set())
+        self.assertFalse(matched)
+
     def test_calculator_first_without_index(self):
         state = self.execute(ratio(), finish([], 1), question="21 / 120")
         self.assertIn("17.50%", state["answer"])

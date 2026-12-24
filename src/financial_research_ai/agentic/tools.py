@@ -40,11 +40,13 @@ def calculate_ratio(numerator: str, denominator: str):
         return f"{top} / {bottom} = {ratio:.8g}x ({ratio * 100:.2f}%)"
 
 
+# Use the same number boundaries for context selection and source validation.
+AMOUNT = re.compile(r"(?<![\w.,+-])[+-]?(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)"
+                    r"(?:\.[0-9]+)?(?!\w|[.,][0-9])")
+
+
 def decimal_amounts(question):
-    # Match complete decimal amounts, including comma-grouped thousands.
-    numbers = re.findall(r"(?<![\w.,+-])[+-]?(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)"
-                         r"(?:\.[0-9]+)?(?!\w|[.,][0-9])", question)
-    return [Decimal(n.replace(",", "")) for n in numbers]
+    return [Decimal(n.replace(",", "")) for n in AMOUNT.findall(question)]
 
 
 def validate_operands(args, question):

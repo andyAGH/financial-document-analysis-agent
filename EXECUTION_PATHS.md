@@ -1,6 +1,6 @@
 # Research execution paths
 
-The first four examples use simulated search and model responses in the direct retrieval graph. The final two show tool sequences from the Toyota operating margin question. Compare the [compiled workflows](WORKFLOW.md) or [export your own path](GUIDE.md#record-a-questions-execution-path). Dashed links show routing decisions. Each numbered box represents one visit.
+The first four examples use simulated search and model responses in the direct retrieval graph. The next two show tool sequences from the Toyota operating margin question. Compare the [compiled workflows](WORKFLOW.md) or [export your own path](GUIDE.md#record-a-questions-execution-path). Dashed links show routing decisions. Each numbered box represents one visit.
 
 ## Immediate answer
 
@@ -133,3 +133,15 @@ flowchart TD
     step9["10. END"]
     step8 --> step9
 ```
+
+## Follow-up after restarting Python
+
+This example illustrates the [persistent conversation commands](GUIDE.md#persistent-conversations). Each row represents a separate process running from the same directory.
+
+| Command | Previous exchanges loaded for GPT | Outcome |
+|---|---:|---|
+| Ask for Toyota's FY2026 sales revenue in a new thread | 0 | Retrieve FY2026 evidence and save the cited answer |
+| Ask in the same thread, "And what about the previous year?" | 1 | Resolve the follow-up to FY2025 and retrieve fresh evidence |
+| Read the thread with `history` | No GPT call | Print both completed exchanges in order |
+
+In a trace, the thread count describes **previous exchanges**. The search payload estimate describes **search results within this question**. A follow-up can start with one previous exchange and zero search tokens.

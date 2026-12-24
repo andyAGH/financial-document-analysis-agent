@@ -14,6 +14,9 @@ The lessons follow the project as it developed. The current implementation inclu
 | [Evidence](src/financial_research_ai/agentic/evidence.py) | Evidence decisions, query rewriting and source checks for margins |
 | [Tools](src/financial_research_ai/agentic/tools.py) | Tool schemas, argument validation and local arithmetic |
 | [Autonomous graph](src/financial_research_ai/agentic/autonomous.py) | Model-selected actions, result handling and stopping rules |
+| [Context selection](src/financial_research_ai/agentic/context.py) | How the agent shortens previous search results without modifying stored hits |
+| [Conversation memory](src/financial_research_ai/agentic/memory.py) | Thread IDs, the three-exchange window and offline history |
+| [Memory tests](tests/test_memory.py) | Process restarts, separate threads and fresh citation IDs |
 | [Autonomous tests](tests/test_autonomous.py) | Offline examples of overlapping searches, invalid references and budgets |
 
 ## Phase 7A.1 - Local state and a single node
@@ -197,4 +200,28 @@ Compare `agentic ask --use-tools` with `agentic ask --autonomous` using the same
 
 In one FY2026 run the agent searched, calculated, then finished. A different run could search again or stop earlier. A trace records observable actions. It cannot show the model's private reasoning.
 
-There is no separate evidence-check call in this mode. GPT judges sufficiency and interprets units and periods. A valid citation ID and matching numbers alone cannot establish a claim's correctness. Compare the cited table with the final answer. Passing history back to GPT also increases token use on later turns.
+There is no separate evidence-check call in this mode. GPT judges sufficiency and interprets units and periods. A valid citation ID and matching numbers alone cannot establish a claim's correctness. Compare the cited table with the final answer. Passing history back to GPT also increases token use on later turns. Phase 7D changes how much search text is included.
+
+## Phase 7D - Managing context across agent turns
+
+Read [context.py](src/financial_research_ai/agentic/context.py) alongside [the agent loop](src/financial_research_ai/agentic/autonomous.py). The graph retains full hits and messages for the run. Before each model call, `model_history` builds a separate list. Shortening a copy keeps the original tool call ID, the passage IDs and the evidence used for local validation intact.
+
+1. The first call includes the question and tool definitions. No passages exist yet.
+2. Immediately after a search the agent sees every returned passage. This lets it choose figures from any rank.
+3. After a calculation, a match for either operand keeps the whole passage, including any table headers in the chunk. For other older results, only ranks one and two qualify for excerpts. Python selects a window of up to 220 characters with the most distinct question terms. It processes searches newest first to avoid repeating passage IDs.
+4. The final answer still uses the original hits for citation checks. The same two tools remain available throughout.
+
+This is a heuristic. It can omit a useful earlier passage before a calculation, and common numbers may retain many chunks. If no tokens would be saved, the original message is used. The [full-context option](GUIDE.md#compare-autonomous-context-settings) restores the previous behaviour.
+
+In one Toyota run, the complete search result took an estimated 1,350 tokens. The next request used 573 for that evidence. Across both requests the search text used 1,923 of 2,700 estimated tokens. These counts use the existing local tokenizer and describe search JSON only. They are not a billing calculation or a benchmark of answer quality.
+
+## Phase 7E - Conversation memory and SQLite checkpoints
+
+Follow [memory.py](src/financial_research_ai/agentic/memory.py) and [the offline tests](tests/test_memory.py). Run the [two-question example](GUIDE.md#persistent-conversations) and compare the thread count at the start of each trace.
+
+1. The CLI passes the thread ID through LangGraph's configurable settings. SqliteSaver restores the latest conversation state for that ID. The same SQLite file can hold many threads.
+2. The outer graph passes the last three completed question and answer pairs to a fresh autonomous run. These pairs let GPT resolve a phrase such as "the previous year". The current question is kept separate.
+3. The inner agent starts with fresh actions, passages, calculations and citation IDs. It must retrieve evidence again for report claims. Context filtering still shortens repeated search results within this question.
+4. After the agent returns, the outer graph appends the exchange and checkpoints its updated window. The history command reads earlier snapshots to display all completed turns in order. The database can also contain intermediate input checkpoints.
+
+The checkpoint boundary is a conversation turn. After restarting Python, a follow-up begins a fresh agent run using the saved conversation. An interrupted tool call cannot resume midway. A thread ID does not provide authentication, and saved history can grow beyond the three exchanges sent to GPT.

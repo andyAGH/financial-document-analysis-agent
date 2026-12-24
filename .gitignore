@@ -35,3 +35,6 @@ build/
 # Optional LangChain environment and index
 .venv-langchain/
 .chroma/
+
+# Private LangGraph conversation history and SQLite sidecars
+.checkpoints/
