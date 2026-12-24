@@ -10,10 +10,12 @@ def embedding_model():
     return OpenAIEmbeddings(model=EMBEDDING_MODEL, max_retries=0, request_timeout=90)
 
 
-def openai_models():
+def chat_model():
     from langchain_openai import ChatOpenAI
 
-    embeddings = embedding_model()
-    chat = ChatOpenAI(model="gpt-6.1-terra", use_responses_api=True,
+    return ChatOpenAI(model="gpt-6.1-terra", use_responses_api=True,
                       store=False, max_retries=0, max_tokens=1500)
-    return embeddings, chat
+
+
+def openai_models():
+    return embedding_model(), chat_model()

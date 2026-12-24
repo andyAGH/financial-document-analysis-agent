@@ -1,8 +1,22 @@
 # LangGraph lessons
 
-[Setup and command reference](GUIDE.md#optional-langchain-pipeline)
+[Command guide](GUIDE.md#langgraph) | [Workflow diagrams](WORKFLOW.md) | [Execution paths](EXECUTION_PATHS.md)
 
-## LangGraph lesson 1
+The lessons follow the project as it developed. The current implementation includes all three research modes.
+
+## Developer reading order
+
+| Module | Start here to understand |
+|---|---|
+| [CLI](src/financial_research_ai/agentic/__main__.py) | Command flags and selection of a workflow |
+| [Shared state](src/financial_research_ai/agentic/state.py) | Message matching, search history, stable passage IDs and reranking costs |
+| [Research graph](src/financial_research_ai/agentic/research.py) | Direct retrieval, controlled tool routing, tracing and usage estimates |
+| [Evidence](src/financial_research_ai/agentic/evidence.py) | Evidence decisions, query rewriting and source checks for margins |
+| [Tools](src/financial_research_ai/agentic/tools.py) | Tool schemas, argument validation and local arithmetic |
+| [Autonomous graph](src/financial_research_ai/agentic/autonomous.py) | Model-selected actions, result handling and stopping rules |
+| [Autonomous tests](tests/test_autonomous.py) | Offline examples of overlapping searches, invalid references and budgets |
+
+## Phase 7A.1 - Local state and a single node
 
 Use the LangChain environment from the repository root. This exercise runs locally without PDFs or an API key. Use the same currency and units for both amounts.
 
@@ -19,7 +33,7 @@ Open [graph.py](src/financial_research_ai/agentic/graph.py) and follow the path 
 
 Predict the result before trying revenue 100 and operating income -5. Then remove `--trace` and check whether the answer changes. This fixed workflow introduces state and execution before adding decisions or model calls.
 
-## LangGraph lesson 2
+## Phase 7A.2 - Passing state between nodes
 
 Run this from the repository root with the existing LangChain Chroma index and OPENAI_API_KEY. The question and retrieved passages go to OpenAI and incur charges.
 
@@ -27,7 +41,7 @@ Run this from the repository root with the existing LangChain Chroma index and O
 .\.venv-langchain\Scripts\python.exe -m financial_research_ai.agentic ask "How did Toyota's operating income change between FY2025 and FY2026?" --mode hybrid --trace
 ```
 
-Open [research.py](src/financial_research_ai/agentic/research.py) and follow the fields of ResearchState. At START only question exists. Each node returns a partial update. LangGraph retains the earlier fields.
+Open [state.py](src/financial_research_ai/agentic/state.py) and follow `ResearchState` through [research.py](src/financial_research_ai/agentic/research.py). At START only question exists. Each node returns a partial update. LangGraph retains the earlier fields.
 
 | Node | Reads | Adds |
 | --- | --- | --- |
@@ -39,7 +53,7 @@ The graph follows fixed edges in this lesson. If retrieval finds no passages, ge
 
 Run with --trace to see the node updates locally. Without it, invoke returns the final state directly. Both paths execute the graph once. Try --top-k 2 and predict which fields change. The default is five passages and vector retrieval. Other modes are bm25, hybrid and rerank. Reranking adds a paid model call for multiple candidates. Use --directory to select another compatible index.
 
-## LangGraph lesson 3 — Conditional edges
+## Phase 7A.3 — Conditional edges
 
 The previous three-node graph always tried generation after retrieval. The current [research graph](src/financial_research_ai/agentic/research.py) checks evidence first.
 
@@ -50,7 +64,7 @@ flowchart TD
     check_evidence -->|missing or empty| insufficient_evidence --> END
 ```
 
-A node updates state. A conditional edge reads state and chooses the next node. Here, check_evidence writes the decision and passage IDs. The Python function route_evidence returns a node name without another API call. The graph only runs the selected branch.
+A node updates state. A conditional edge reads state and chooses the next node. Here, check_evidence writes the decision and passage IDs. The Python function `route_evidence` returns a routing label without another API call. The graph only runs the selected branch.
 
 Compare the traces using the same index and retrieval mode.
 
@@ -59,11 +73,11 @@ Compare the traces using the same index and retrieval mode.
 .\.venv-langchain\Scripts\python.exe -m financial_research_ai.agentic ask "How did Toyota's assumed yen per US dollar rate change between the original FY2026 and FY2027 forecasts?" --mode hybrid --max-retries 0 --trace
 ```
 
-Both commands use paid API calls. Look for the decision after check_evidence. A comparison requires both periods. Five related passages can still omit one value. An empty search skips the check and goes directly to the insufficient-evidence response.
+Both commands use paid API calls. Look for the decision after check_evidence. A comparison requires both periods. Five related passages can still omit one value. An empty search skips the model check and can still trigger a retry if budget remains.
 
 The check's IDs explain the route. Generation still sees all retrieved passages in their original order, so the final citations can differ. Valid IDs do not prove factual support. The model can misjudge sufficiency, and the generator can still decline. These examples disable retries so you can observe the first decision.
 
-## LangGraph lesson 4 — Query rewriting and retries
+## Phase 7A.4 — Query rewriting and retries
 
 Open [research.py](src/financial_research_ai/agentic/research.py). Follow the original question through the loop.
 
@@ -91,7 +105,7 @@ $q = "How did Toyota's assumed yen per US dollar rate change between the origina
 
 In one run, the first search missed the earlier rate. The rewrite targeted the FY2025 summary containing the FY2026 forecast. The second search added two unique passages. IDs 7 and 1 together supported the change from 145 to 150 yen per US dollar. Results can vary. Compare the search count, IDs and cost estimates across both traces.
 
-## LangGraph lesson 5 — Workflow and execution paths
+## Phase 7A.5 — Workflow and execution paths
 
 Open the [compiled workflow](WORKFLOW.md) beside the [recorded examples](EXECUTION_PATHS.md). The workflow shows every configured transition. A path shows one completed run in order.
 
@@ -102,3 +116,85 @@ In [research.py](src/financial_research_ai/agentic/research.py), `run_graph` lis
 Follow the retry example. The first check takes retry, the rewrite takes fresh, and the second check takes sufficient. The diagram shows two visits to retrieve_documents. Compare the repeated-query example to see why it has only one search.
 
 Use the [export commands](GUIDE.md#export-the-workflow) to generate a new snapshot after changing the graph. The saved Markdown does not update automatically.
+
+## Phase 7B.1 — Create a report search tool
+
+Open [tools.py](src/financial_research_ai/agentic/tools.py) and follow the [local commands](GUIDE.md#inspect-and-run-the-report-search-tool).
+
+1. Inspect the schema. The name identifies the function. The docstring describes when to use it. SearchInput defines the one required argument, query. Python validates it before running retrieval.
+2. Follow build_search_tool. The outer function receives an existing retrieval chain. The inner search_reports function remembers that chain through a Python closure. The caller only supplies the query. The application controls the index, retrieval mode and result limit.
+3. Follow invoke. Python passes a dictionary to the decorated tool. It calls the existing retrieval chain once and returns numbered passages with text, filenames and PDF pages.
+4. Compare the two outputs of the Python function. The JSON content is suitable for a model. The artifact keeps the original retrieval results for Python. A direct invocation with an argument dictionary returns content only. A tool-call envelope with an ID gives a ToolMessage containing both.
+
+Change --top-k from 2 to 1 and inspect the result. The tool schema stays the same because the application configures the limit. No model selects or executes a tool in this step.
+
+## Phase 7B.2 — Bind a tool to GPT
+
+Open [tools.py](src/financial_research_ai/agentic/tools.py) and follow the [preview command](GUIDE.md#preview-a-gpt-tool-request).
+
+1. `build_search_tool(None)` creates the same tool definition without connecting a search backend.
+2. `chat.bind_tools([search_reports], tool_choice="auto", parallel_tool_calls=False)` creates a configured model locally. GPT can request one search or no search.
+3. `request_plan` calls `bound_chat.invoke(...)`. Each invocation sends instructions and the question in the request input and the bound definition in the tools field. Binding once does not make the model remember the tool between requests.
+4. `proposed_call` checks the returned AIMessage for a valid call ID, allowed tool name and valid arguments. No tool runs. The ID will let us associate a future result with its request.
+
+Compare the verbs. Invoking the bound model asks GPT what to do. Invoking the tool runs Python. The two operations are separate, and the existing LangGraph ask workflow is unchanged.
+
+## Phase 7B.3 — Execute a requested tool and return its result
+
+Run the [automatic search command](GUIDE.md#execute-a-gpt-requested-report-search) and follow [tools.py](src/financial_research_ai/agentic/tools.py).
+
+1. The first model invocation returns an AIMessage. Its tool_calls field can contain one search_reports request with a query and a call ID.
+2. Python checks the tool name and arguments before opening Chroma. The application supplies the index and result limit. An unexpected call is rejected.
+3. execute_search passes the validated call with type tool_call to the decorated tool. LangChain returns a ToolMessage. Its tool_call_id must match the original request ID. The JSON content carries numbered passages. The artifact retains the original hits locally.
+4. execute_turn sends the original question, the AIMessage and its matching ToolMessage to the answer model with citation instructions. This invocation has no tools bound, so the turn ends after one search. Python checks the answer's numeric passage IDs against the original hits.
+
+A call ID links a request to its result. Passage IDs identify individual chunks inside that result. One call can return five passages, each with its own ID. In the trace, compare the two call IDs and then match the cited PDF page to the passage list.
+
+## Phase 7B.4 - ToolNode in the research graph
+
+Run `agentic ask` with `--use-tools --trace` and follow one call ID.
+
+1. **request_tool** sends GPT the tool schema and question. GPT may return an `AIMessage` requesting `search_reports`. Python checks the name, arguments and call ID before routing. No request ends the run without an answer from the model.
+2. **tools** is LangGraph's `ToolNode`. It looks up the registered Python function, runs it with the requested query and returns a `ToolMessage`. Look for the same ID in both trace lines. The `add_messages` reducer keeps the request and result together in state.
+3. **collect_results** reads the original hits from `ToolMessage.artifact`. It merges them by chunk ID, preserving page references and the order of earlier hits. The graph builds the evidence and answer prompts from those merged hits instead of replaying each search's independently numbered JSON.
+4. **check_evidence** asks GPT whether the passages cover the original question. A gap can send the question, passages, missing information and prior queries back to the planner. A repeated query or exhausted retry budget stops the loop.
+5. **generate_answer** asks GPT for a draft when evidence is sufficient. **validate_citations** runs locally and maps valid IDs to PDF pages. A valid ID alone cannot prove the claim is true.
+
+ToolNode itself adds no GPT call. With BM25, a successful one-search run uses three GPT requests for planning, evidence checking and generation. Vector and hybrid search also embed the query. Reranking adds its own model usage.
+
+## Phase 7B.5 - Choosing a tool
+
+In `ask --use-tools`, the first planning request includes both tool schemas. The older standalone `tool --plan` and `tool --execute` commands remain search-only.
+
+- `bind_tools` configures the available names, descriptions and argument schemas. The API call happens on `invoke`. With `tool_choice="auto"` GPT can decline. Parallel calls are disabled.
+- Given income of 21 and revenue of 120, GPT can request `calculate_ratio(numerator="21", denominator="120")`. ToolNode dispatches by name. Python checks the supplied numbers, divides with Decimal and displays the result directly. Read the formula to check the order. Matching numbers alone cannot verify units or meaning.
+- For Toyota's reported revenue, GPT can request `search_reports`. The graph continues through evidence checking and citations. Retries expose only search so a calculator cannot bypass a missing evidence check. Phase 7B.6 adds the route from report evidence to the calculator.
+
+Compare the two traces in GUIDE.md. Look for the requested tool name, matching ToolMessage ID and whether check_evidence runs.
+
+
+## Phase 7B.6 - Search, calculate and cite
+
+Follow the repeated nodes in a traced margin question. The graph visits the same ToolNode twice with different requests.
+
+1. GPT requests `search_reports`. ToolNode returns a ToolMessage. The graph keeps the original hits in a stable order across searches.
+2. GPT checks whether the question needs a single operating margin and whether the figures match the period, scope and units. For `calculate_margin`, it returns operating income, revenue and ordered passage IDs. Python checks the amounts against the designated passages and requires positive revenue. A missing input can trigger another search within the retry budget.
+3. The graph routes to `request_margin`. Here only `calculate_ratio` is available. GPT reads the selected passages and supplies the arguments. Python checks both against the earlier extraction in the correct order. A disagreement stops execution.
+4. ToolNode divides income by revenue. The graph retains the original hits and formats the calculator output with citations locally. It allows one calculation, then ends. Other research answers still use the original generation chain.
+
+For Toyota FY2026, passage 3 in one hybrid run was PDF page 2. Passage numbers are specific to the run. Both amounts were in millions of yen. Dividing 3,766,216 by 50,684,952 gave 7.43%. The run used two planning calls, one evidence check and one embedding request.
+
+Matching digits and checking citations cannot independently verify which table column a figure belongs to. Review the cited pages for the fiscal year, unit scale and scope.
+
+## Phase 7C - Autonomous tool selection
+
+Compare `agentic ask --use-tools` with `agentic ask --autonomous` using the same question. In the controlled graph, the evidence checker can route to a forced calculator call. In `agentic/autonomous.py`, every visit to the agent offers both tools with `tool_choice="auto"`.
+
+1. **agent** sends the instructions, remaining budget, question and earlier messages. GPT can request a search, ask for a division or finish with a structured answer. The tool descriptions and instructions guide its choice. Python validates the request before execution.
+2. **tools** runs the requested function. Its ToolMessage has the original call ID. This ID links a request to its result.
+3. **observe** assigns stable passage IDs across searches and numbers calculator results. Updating the existing ToolMessage by message ID keeps one result per call. These references let GPT cite a passage or select a formula later.
+4. **agent** receives the updated history. When it returns an answer without a tool call, **validate_citations** checks the passage IDs, resolves calculation references and verifies that cited passages contain the operands. Python inserts the calculator's formula.
+
+In one FY2026 run the agent searched, calculated, then finished. A different run could search again or stop earlier. A trace records observable actions. It cannot show the model's private reasoning.
+
+There is no separate evidence-check call in this mode. GPT judges sufficiency and interprets units and periods. A valid citation ID and matching numbers alone cannot establish a claim's correctness. Compare the cited table with the final answer. Passing history back to GPT also increases token use on later turns.

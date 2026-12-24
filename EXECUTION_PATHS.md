@@ -1,6 +1,6 @@
 # Research execution paths
 
-These diagrams were recorded from the compiled research graph with simulated search and model responses. Dashed links show routing decisions. Each numbered box represents one visit.
+The first four examples use simulated search and model responses in the direct retrieval graph. The final two show tool sequences from the Toyota operating margin question. Compare the [compiled workflows](WORKFLOW.md) or [export your own path](GUIDE.md#record-a-questions-execution-path). Dashed links show routing decisions. Each numbered box represents one visit.
 
 ## Immediate answer
 
@@ -78,4 +78,58 @@ flowchart TD
     step3 -. repeat .-> step4
     step5["6. END"]
     step4 --> step5
+```
+
+## Controlled margin calculation
+
+The first tool searches. The evidence checker identifies a supported calculation, so the second tool divides operating income by sales revenue. Python formats the result.
+
+```mermaid
+flowchart TD
+    step0["1. START"]
+    step1["2. request_tool"]
+    step0 --> step1
+    step2["3. tools"]
+    step1 -. execute .-> step2
+    step3["4. collect_results"]
+    step2 --> step3
+    step4["5. check_evidence"]
+    step3 -. search_reports .-> step4
+    step5["6. request_margin"]
+    step4 -. calculate .-> step5
+    step6["7. tools"]
+    step5 --> step6
+    step7["8. collect_results"]
+    step6 --> step7
+    step8["9. validate_citations"]
+    step7 -. margin .-> step8
+    step9["10. END"]
+    step8 --> step9
+```
+
+## Autonomous margin calculation
+
+The agent chose report search, then division, then a final answer. Each observation returns to the same agent. A later run can take a different path.
+
+```mermaid
+flowchart TD
+    step0["1. START"]
+    step1["2. agent"]
+    step0 --> step1
+    step2["3. tools"]
+    step1 -. execute .-> step2
+    step3["4. observe"]
+    step2 --> step3
+    step4["5. agent"]
+    step3 --> step4
+    step5["6. tools"]
+    step4 -. execute .-> step5
+    step6["7. observe"]
+    step5 --> step6
+    step7["8. agent"]
+    step6 --> step7
+    step8["9. validate_citations"]
+    step7 -. finish .-> step8
+    step9["10. END"]
+    step8 --> step9
 ```

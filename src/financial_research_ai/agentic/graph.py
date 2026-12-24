@@ -1,4 +1,4 @@
-"""Lesson 1: follow one calculation from START to END."""
+"""Compute an operating margin locally with a single LangGraph node."""
 
 from decimal import Decimal
 from typing import NotRequired, TypedDict

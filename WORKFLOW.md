@@ -1,4 +1,16 @@
-# Financial Document Analysis Agent workflow
+# LangGraph research workflows
+
+[Command guide](GUIDE.md#langgraph) | [Example paths](EXECUTION_PATHS.md) | [Developer walkthrough](LESSONS.md)
+
+Each diagram comes from a compiled graph. Dashed edges show routing choices. Use the commands below with the [LangChain environment](GUIDE.md#optional-langchain-pipeline). Graph export works offline.
+
+## Direct retrieval
+
+The evidence check can route to an answer, a revised search or an insufficient-evidence response.
+
+```powershell
+& $lc -m financial_research_ai.agentic graph
+```
 
 ```mermaid
 ---
@@ -8,11 +20,11 @@ config:
 ---
 graph TD;
 	__start__([<p>__start__</p>]):::first
-	retrieve_documents(retrieve_documents)
 	generate_answer(generate_answer)
 	validate_citations(validate_citations)
 	check_evidence(check_evidence)
 	insufficient_evidence(insufficient_evidence)
+	retrieve_documents(retrieve_documents)
 	rewrite_query(rewrite_query)
 	__end__([<p>__end__</p>]):::last
 	__start__ --> retrieve_documents;
@@ -24,6 +36,85 @@ graph TD;
 	rewrite_query -. &nbsp;repeat&nbsp; .-> insufficient_evidence;
 	rewrite_query -. &nbsp;fresh&nbsp; .-> retrieve_documents;
 	insufficient_evidence --> __end__;
+	validate_citations --> __end__;
+	classDef default fill:#f2f0ff,line-height:1.2
+	classDef first fill-opacity:0
+	classDef last fill:#bfb6fc
+```
+
+## Controlled tools
+
+A report margin uses the calculator after the evidence check. User-supplied arithmetic can finish without a search.
+
+```powershell
+& $lc -m financial_research_ai.agentic graph --use-tools
+```
+
+```mermaid
+---
+config:
+  flowchart:
+    curve: linear
+---
+graph TD;
+	__start__([<p>__start__</p>]):::first
+	generate_answer(generate_answer)
+	validate_citations(validate_citations)
+	check_evidence(check_evidence)
+	insufficient_evidence(insufficient_evidence)
+	request_margin(request_margin)
+	request_tool(request_tool)
+	tools(tools<hr/><small><em>__tools = search_reports, calculate_ratio</em></small>)
+	collect_results(collect_results)
+	__end__([<p>__end__</p>]):::last
+	__start__ --> request_tool;
+	check_evidence -. &nbsp;sufficient&nbsp; .-> generate_answer;
+	check_evidence -. &nbsp;stop&nbsp; .-> insufficient_evidence;
+	check_evidence -. &nbsp;calculate&nbsp; .-> request_margin;
+	check_evidence -. &nbsp;retry&nbsp; .-> request_tool;
+	collect_results -. &nbsp;calculate_ratio&nbsp; .-> __end__;
+	collect_results -. &nbsp;search_reports&nbsp; .-> check_evidence;
+	collect_results -. &nbsp;margin&nbsp; .-> validate_citations;
+	generate_answer --> validate_citations;
+	request_margin --> tools;
+	request_tool -. &nbsp;stop&nbsp; .-> __end__;
+	request_tool -. &nbsp;repeat&nbsp; .-> insufficient_evidence;
+	request_tool -. &nbsp;execute&nbsp; .-> tools;
+	tools --> collect_results;
+	insufficient_evidence --> __end__;
+	validate_citations --> __end__;
+	classDef default fill:#f2f0ff,line-height:1.2
+	classDef first fill-opacity:0
+	classDef last fill:#bfb6fc
+```
+
+## Autonomous tools
+
+Both tools remain available on each turn. The agent sees tool results before choosing another action or returning an answer for validation.
+
+```powershell
+& $lc -m financial_research_ai.agentic graph --autonomous
+```
+
+```mermaid
+---
+config:
+  flowchart:
+    curve: linear
+---
+graph TD;
+	__start__([<p>__start__</p>]):::first
+	agent(agent)
+	tools(tools<hr/><small><em>__tools = search_reports, calculate_ratio</em></small>)
+	observe(observe)
+	validate_citations(validate_citations)
+	__end__([<p>__end__</p>]):::last
+	__start__ --> agent;
+	agent -. &nbsp;stop&nbsp; .-> __end__;
+	agent -. &nbsp;execute&nbsp; .-> tools;
+	agent -. &nbsp;finish&nbsp; .-> validate_citations;
+	observe --> agent;
+	tools --> observe;
 	validate_citations --> __end__;
 	classDef default fill:#f2f0ff,line-height:1.2
 	classDef first fill-opacity:0

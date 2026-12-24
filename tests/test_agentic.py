@@ -68,9 +68,152 @@ class ResearchGraphTests(unittest.TestCase):
             self.assertIn("Income fell", prompt.to_messages()[-1].content)
             return AIMessage(content=self.reply)
 
-        self.make_graph = lambda retries: build_research_graph(
-            self.store, self.embeddings, RunnableLambda(respond), 1, max_retries=retries)
+        self.make_graph = lambda retries, tools=False: build_research_graph(
+            self.store, self.embeddings, RunnableLambda(respond), 1, max_retries=retries, use_tools=tools)
         self.graph = self.make_graph(0)
+
+    def run_with_tools(self, *queries, retries=1):
+        from unittest.mock import patch
+        from langchain_core.messages import AIMessage
+
+        plans = []
+        for i, query in enumerate(queries):
+            calls = [] if query is None else [
+                {"name": "search_reports", "args": {"query": query}, "id": f"call_{i}"}
+            ]
+            plans.append(AIMessage(content="", tool_calls=calls))
+        with patch("financial_research_ai.agentic.research.bind_report_tool") as bind:
+            bind.return_value.invoke.side_effect = plans
+            return self.make_graph(retries, True).invoke({"question": "Change?"})
+
+    def ratio_request(self, question, numerator, denominator):
+        from unittest.mock import patch
+        from langchain_core.messages import AIMessage
+        call = {"name": "calculate_ratio", "id": "ratio_1",
+                "args": {"numerator": numerator, "denominator": denominator}}
+        with patch("financial_research_ai.agentic.research.bind_report_tool") as bind:
+            bind.return_value.invoke.return_value = AIMessage(content="", tool_calls=[call])
+            result = self.make_graph(1, True).invoke({"question": question})
+            self.assertTrue(bind.call_args.kwargs["allow_ratio"])
+            return result
+
+    def margin_loop(self, *, income="21", revenue="120", reverse=False, split=False):
+        import json
+        from unittest.mock import Mock
+        from langchain_core.messages import AIMessage
+        from langchain_core.runnables import RunnableLambda
+        from financial_research_ai.agentic.research import build_research_graph
+        from financial_research_ai.search import Hit
+
+        def request(name, **args):
+            return AIMessage(content="", tool_calls=[{"name": name, "id": name, "args": args}])
+
+        def check(prompt, **kwargs):
+            self.assertEqual(kwargs["text"]["format"]["name"], "evidence_check")
+            return AIMessage(content=json.dumps({
+                "decision": "calculate_margin", "ids": [1, 2] if split else [1],
+                "income": income, "revenue": revenue,
+            }))
+
+        chat = RunnableLambda(check)
+        chat.bind_tools = Mock()
+        chat.bind_tools.return_value.invoke.side_effect = [
+            request("search_reports", query="operating income and revenues"),
+            request("calculate_ratio", numerator=revenue if reverse else income,
+                    denominator=income if reverse else revenue),
+        ]
+        hits = [Hit(1, "a", "annual.pdf", 2, "Operating income 21")]
+        if split:
+            hits.append(Hit(1, "b", "annual.pdf", 4, "Revenue 120"))
+        else:
+            hits[0] = Hit(1, "a", "annual.pdf", 2, "Operating income 21 Revenue 120")
+        graph = build_research_graph(None, None, chat, use_tools=True, max_retries=0,
+                                     retrieve=RunnableLambda(lambda q: {"hits": hits}))
+        return graph.invoke({"question": "Calculate operating margin"})
+
+    def test_margin_loop_keeps_search_and_calculation(self):
+        state = self.margin_loop()
+        self.assertEqual([m.name for m in state["messages"][1::2]], ["search_reports", "calculate_ratio"])
+        self.assertEqual(len(state["searches"]), 1)
+        self.assertIn("17.50%) [annual.pdf, PDF p. 2]", state["answer"])
+        self.assertNotIn("response", state)
+
+    def test_margin_cites_both_pages(self):
+        state = self.margin_loop(split=True)
+        self.assertIn("17.50%) [annual.pdf, PDF p. 2] [annual.pdf, PDF p. 4]", state["answer"])
+
+    def test_margin_rejects_reversed_calculator_inputs(self):
+        with self.assertRaisesRegex(ValueError, "disagree"):
+            self.margin_loop(reverse=True)
+
+    def test_margin_stops_on_unsupported_numbers(self):
+        for revenue in ("12", "0", "NaN"):
+            with self.subTest(revenue=revenue):
+                state = self.margin_loop(revenue=revenue)
+                self.assertIn("Insufficient evidence", state["answer"])
+                self.assertEqual(len(state["messages"]), 2)
+
+    def test_ratio_without_search_or_generation(self):
+        state = self.ratio_request("Margin on income 21 and revenue 120?", "21", "120")
+        self.assertEqual(state["answer"], "21 / 120 = 0.175x (17.50%)")
+        self.assertEqual(state["messages"][-1].tool_call_id, "ratio_1")
+        self.assertEqual(state["searches"], [])
+        self.embeddings.embed_query.assert_not_called()
+        self.assertEqual((self.checks, self.calls), (0, 0))
+
+    def test_ratio_loss(self):
+        state = self.ratio_request("Divide -21.5 by 1,000.", "-21.5", "1000")
+        self.assertIn("-2.15%", state["answer"])
+
+    def test_ratio_rejects_missing_operands_and_zero(self):
+        for question, denominator in [("21 / 0", "0"), ("21 / 120", "12"), ("21 / 120", "NaN")]:
+            with self.subTest(question=question), self.assertRaises(ValueError):
+                self.ratio_request(question, "21", denominator)
+
+    def test_planner_has_two_tools_and_auto_choice(self):
+        from unittest.mock import Mock
+        from financial_research_ai.agentic.tools import bind_report_tool
+        chat = Mock()
+        bind_report_tool(chat, allow_ratio=True)
+        args, options = chat.bind_tools.call_args
+        self.assertEqual([tool.name for tool in args[0]], ["search_reports", "calculate_ratio"])
+        self.assertEqual(options, {"tool_choice": "auto", "parallel_tool_calls": False})
+
+    def test_toolnode_pairs_results_and_retries_once(self):
+        self.second_verdict = self.verdict
+        self.verdict = '{"decision":"missing_period","ids":[1]}'
+        state = self.run_with_tools("income", "prior income")
+        self.assertEqual(state["searches"], ["income", "prior income"])
+        self.assertEqual([m.tool_call_id for m in state["messages"][1::2]], ["call_0", "call_1"])
+        self.assertEqual(self.embeddings.embed_query.call_count, 2)
+        self.assertEqual(len(state["hits"]), 1)
+        self.assertIn("Income fell [a.pdf, PDF p. 6]", state["answer"])
+        self.assertEqual(self.calls, 1)
+
+    def test_toolnode_no_request(self):
+        state = self.run_with_tools(None)
+        self.assertEqual(state["searches"], [])
+        self.assertIn("No search", state["answer"])
+        self.embeddings.embed_query.assert_not_called()
+        self.assertEqual(self.calls, 0)
+
+    def test_toolnode_repeat_stops_before_second_search(self):
+        self.verdict = '{"decision":"partial","ids":[1]}'
+        state = self.run_with_tools("sales volume", "SALES   volume")
+        self.assertIn("repeated", state["answer"])
+        self.assertEqual(self.embeddings.embed_query.call_count, 1)
+        self.assertEqual(self.calls, 0)
+
+    def test_toolnode_retry_limit(self):
+        self.verdict = '{"decision":"partial","ids":[1]}'
+        state = self.run_with_tools("income", retries=0)
+        self.assertEqual(state["searches"], ["income"])
+        self.assertIn("Insufficient", state["answer"])
+
+    def test_toolnode_invalid_request(self):
+        with self.assertRaisesRegex(ValueError, "Invalid search arguments"):
+            self.run_with_tools(" ")
+        self.embeddings.embed_query.assert_not_called()
 
     def test_trace_runs_once_in_order(self):
         from contextlib import redirect_stdout
@@ -189,6 +332,12 @@ class ResearchGraphTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Invalid query"):
             self.make_graph(1).invoke({"question": "Change?"})
         self.assertEqual(self.embeddings.embed_query.call_count, 1)
+
+    def test_controlled_graph_keeps_retry_and_calculation_distinct(self):
+        graph = self.make_graph(1, True).get_graph()
+        routes = {e.data: e.target for e in graph.edges if e.source == "check_evidence"}
+        self.assertEqual(routes["retry"], "request_tool")
+        self.assertEqual(routes["calculate"], "request_margin")
 
     def test_offline_diagram_matches_compiled_workflow(self):
         from financial_research_ai.agentic.visualize import workflow_mermaid

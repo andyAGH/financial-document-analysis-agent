@@ -2,7 +2,7 @@
 
 [GitHub repository](https://github.com/andyAGH/financial-document-analysis-agent) · [Quick start](#run-either-pipeline) | [Documentation](#documentation)
 
-Ask a question about a financial report and get an answer with PDF page citations. Use `search` to inspect the passages behind an answer or `evaluate` to compare how well two Python pipelines find and use evidence.
+Search financial PDFs, calculate ratios and check answers against cited pages. Compare two retrieval pipelines or use a LangGraph agent to choose when to search, calculate and finish.
 
 > **How much less cash did Toyota use for investing activities in FY2026 than in FY2025?**
 >
@@ -15,9 +15,9 @@ Ask a question about a financial report and get an answer with PDF page citation
 | Reference | What you will find |
 |---|---|
 | [Command guide](GUIDE.md) | Installation, commands, options and offline tests |
-| [LangGraph workflow](WORKFLOW.md) | Generated diagram of the research graph and its decisions |
-| [Execution paths](EXECUTION_PATHS.md) | Four simulated runs showing successful answers, retries and stop conditions |
-| [LangGraph lessons](LESSONS.md) | Walkthroughs of state, nodes, routing, retries and visualisation |
+| [LangGraph workflow](WORKFLOW.md) | Compiled graphs for all three research modes |
+| [Execution paths](EXECUTION_PATHS.md) | Example runs with retries, tool calls and stop conditions |
+| [LangGraph lessons](LESSONS.md) | Developer walkthroughs of state, tool selection and agent loops |
 | [Benchmark results](eval/RESULTS.md) | Retrieval quality, answer accuracy and latency across six configurations |
 
 ## How it works
@@ -26,13 +26,13 @@ Ask a question about a financial report and get an answer with PDF page citation
 flowchart LR
     P[PDF reports] --> A[OpenAI SDK + SQLite]
     P --> B[LangChain + ChromaDB]
-    A --> S[Search passages]
+    A --> S[Retrieve passages]
     B --> S
-    Q[Question] --> S
-    S --> R[Optional reranking]
-    S --> G[Generate answer]
-    R --> G
-    G --> C[Check citations]
+    S --> G[Answer with citations]
+    B --> T[LangGraph agent]
+    T --> R[Report search or ratio calculation]
+    R --> T
+    T --> C[Validate references]
 ```
 
 Both pipelines support keyword search (BM25), semantic search and hybrid search. Hybrid search combines keyword and semantic rankings. An optional GPT step reads the shortlist and reorders it before answering.
@@ -71,20 +71,27 @@ $lc = ".\.venv-langchain\Scripts\python.exe"
 
 Build each index once. For subsequent questions, change `$q` and repeat the `ask` line. Replace `ask` with `search` to inspect the passages. Both pipelines support `vector`, `bm25`, `hybrid` and `rerank`.
 
-### LangGraph with evidence checks
+### LangGraph research modes
 
-Reuse the LangChain environment and ChromaDB index. LangGraph checks whether the passages cover the question. If evidence is missing, it can rewrite the search query and retry once by default. It keeps the original question and combines distinct passages across attempts. If evidence remains insufficient, it skips answer generation.
+Use the LangChain setup above. Choose one workflow for `agentic ask`.
+
+| Flag | How the workflow chooses the next step |
+|---|---|
+| Default | Search, check evidence and retry if needed |
+| `--use-tools` | GPT requests a tool. Python routes verified margin inputs to the calculator. |
+| `--autonomous` | GPT receives earlier tool results and can search, calculate or finish each turn. |
 
 ```powershell
-& $lc -m financial_research_ai.agentic ask $q --mode hybrid --max-retries 1 --trace
-& $lc -m financial_research_ai.agentic graph
+$margin = "Calculate Toyota's FY2026 consolidated operating margin from operating income and sales revenues."
+& $lc -m financial_research_ai.agentic ask $margin --mode hybrid --autonomous --trace
+& $lc -m financial_research_ai.agentic graph --autonomous
 ```
 
-The first command shows the path taken and incurs API charges. The second prints the full Mermaid diagram offline.
+The first command uses paid API calls. The second prints an offline diagram. Autonomous runs allow five tool calls and two searches by default. [Compare the execution paths](EXECUTION_PATHS.md).
 
 ## Evaluation summary
 
-The benchmark covers the SDK and LangChain pipelines. It excludes the LangGraph evidence checks and retries.
+The benchmark covers the SDK and LangChain pipelines. It excludes all three LangGraph modes.
 
 **SDK hybrid answered all 13 answerable questions correctly** and averaged 2.65 seconds per response. Reranking improved retrieval recall for both pipelines but added no correct answers over hybrid in this run.
 

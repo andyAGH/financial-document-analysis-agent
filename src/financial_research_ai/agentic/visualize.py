@@ -6,14 +6,17 @@ from langchain_core.runnables import RunnableLambda
 from langgraph.graph import END, START
 
 
-def workflow_mermaid():
+def workflow_mermaid(use_tools=False, autonomous=False):
     from .research import build_research_graph
 
     # Compilation binds the chains but never invokes retrieval or a model.
     def offline(*args, **kwargs):
         raise RuntimeError("Diagram export cannot execute a model.")
 
-    graph = build_research_graph(None, None, RunnableLambda(offline))
+    if autonomous:
+        from .autonomous import build_agent_graph
+        return build_agent_graph(None, None).get_graph().draw_mermaid()
+    graph = build_research_graph(None, None, RunnableLambda(offline), use_tools=use_tools)
     return graph.get_graph().draw_mermaid()
 
 
@@ -49,8 +52,8 @@ def save_diagram(path, mermaid, title):
     print(f"Saved {path}")
 
 
-def show_graph(output=None):
-    mermaid = workflow_mermaid()
+def show_graph(output=None, use_tools=False, autonomous=False):
+    mermaid = workflow_mermaid(use_tools, autonomous)
     if output is None:
         print(mermaid)
     else:

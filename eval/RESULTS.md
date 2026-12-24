@@ -2,7 +2,11 @@
 
 The [16 questions](toyota.json) cover 13 answerable cases and three abstention checks. Each configuration ran once at K = 5 on the same two reports. The 96 runs used up to five concurrent workers, so timings include API and concurrency effects.
 
+These results cover SDK and LangChain retrieval and answering. The LangGraph modes have separate [offline tests](../GUIDE.md#offline-tests). This benchmark does not measure agent tool selection, retries or calculator accuracy.
+
 ## Retrieval
+
+Hit@5 counts questions with at least one labeled page in the first five chunks. Precision@5 divides distinct matching pages by the number of returned chunks (up to five). Recall@5 divides them by the number of labeled pages for that question. MRR averages the reciprocal rank of the first relevant result, with zero for a miss.
 
 | Pipeline | Mode | Hit@5 | Precision@5 | Recall@5 | MRR | Mean retrieval (s) |
 |---|---|---:|---:|---:|---:|---:|

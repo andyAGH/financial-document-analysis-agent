@@ -45,6 +45,7 @@ Set `OPENAI_API_KEY` in your environment before using OpenAI. SDK commands that 
 | Build an index | `embed` | `embed` | Uses LangChain index |
 | Display passages | `search` | `search` | — |
 | Generate a cited answer | `ask` | `ask` | `ask` |
+| Inspect, plan or run report search | - | - | `tool` |
 | Export workflow | - | - | `graph` |
 | Run benchmarks | `evaluate` | `evaluate` | — |
 
@@ -134,13 +135,57 @@ Use `--verify-exact` only with vector search to compare Chroma results with a lo
 
 ## LangGraph
 
+Use `$lc` from [PowerShell session](#powershell-session). Index the reports with [LangChain](#check-preview-and-index) before searching.
+
+| Command | Option | Expected behaviour |
+|---|---|---|
+| `ask` | No workflow flag | Search the index, check evidence and retry if needed |
+| `ask` | `--use-tools` | Run the controlled search and calculator workflow |
+| `ask` | `--autonomous` | Let GPT select each tool or finish |
+| `graph` | Same options as `ask` | Export the selected workflow offline |
+
+For `ask`, use `--directory DIR` to select a Chroma index. Add `--trace` to inspect the run. Traces can include queries, report filenames and calculated amounts. Keep them private when working with confidential documents.
+
+### Inspect and run the report search tool
+
+Use the LangChain environment. The first command prints the tool definition without opening a database. The second searches the existing Chroma index with local BM25 and prints JSON passages. Neither command needs an API key.
+
+```powershell
+& $lc -m financial_research_ai.agentic tool --schema
+& $lc -m financial_research_ai.agentic tool --query "Toyota FY2026 overseas vehicle unit sales" --top-k 2
+```
+
+Use `--directory DIR` for a custom Chroma index. The default result limit is five. An empty array means no keyword matches. The separate `ask` command retains its existing behaviour.
+
+### Preview a GPT tool request
+
+Set `OPENAI_API_KEY` and run the following from the project root. This makes one paid GPT call with your question, instructions and the search tool definition. It requires no local index.
+
+```powershell
+& $lc -m financial_research_ai.agentic tool --plan "What was Toyota's consolidated operating income in FY2026?"
+```
+
+The output shows token usage, estimated cost and either a proposed call or a no-tool message. Planning never executes the search. Use `--query` separately for local execution. Both `--query` and `--execute` accept `--top-k` and `--directory`.
+
+### Execute a GPT-requested report search
+
+Set `OPENAI_API_KEY` and use the existing Chroma index. Run from the repository root in PowerShell.
+
+```powershell
+& $lc -m financial_research_ai.agentic tool --execute "How did Toyota's overseas vehicle unit sales change in FY2026?" --top-k 5 --trace
+```
+
+The command sends the question and tool definition to OpenAI. If GPT requests a search, the application executes local BM25 once. When passages are found, a second paid call sends the question, tool request and passages to GPT for a cited answer. No tool request or no matches ends the run after planning. The command does not run the LangGraph retry workflow.
+
+Use `--top-k` from 1 to 20 (default 5) and `--directory DIR` for a custom index. Omit `--trace` to hide the query, IDs and passage list. Token usage and estimated cost appear with the answer.
+
 ### Export the workflow
 
 Print the [compiled workflow](WORKFLOW.md) or save it locally. No API key, PDF or database is required.
 
 ```powershell
 & $lc -m financial_research_ai.agentic graph
-& $lc -m financial_research_ai.agentic graph --output workflow-preview.md
+& $lc -m financial_research_ai.agentic graph --use-tools --output workflow-preview.md
 & $lc -m financial_research_ai.agentic graph --output workflow-preview.mmd
 ```
 
@@ -152,7 +197,7 @@ Use a new filename in an existing folder. Open a Markdown export in a Mermaid-en
 & $lc -m financial_research_ai.agentic ask $question --mode hybrid --trace --path-output reports/question-path.md
 ```
 
-The normal ask charges apply. Saving the path adds no API calls. Use --path-output with or without --trace. The file contains node visits and branch labels only. The terminal trace includes query and source details. See [example paths](EXECUTION_PATHS.md).
+The normal ask charges apply. Saving the path adds no API calls. Use `--path-output` with or without `--trace`. The file contains node visits and branch labels only. The terminal trace includes query and source details. See [example paths](EXECUTION_PATHS.md).
 
 ### Ask a report question
 
@@ -170,6 +215,38 @@ Each search returns up to `--top-k` passages. If evidence is missing, the workfl
 ```
 
 Each rewrite and each nonempty evidence check uses GPT. Retries also repeat the selected retrieval mode, including any embedding or reranking charges. The trace shows rewritten queries locally. The final estimate includes all attempts.
+
+### Autonomous report analysis
+
+```powershell
+& $lc -m financial_research_ai.agentic graph --autonomous
+& $lc -m financial_research_ai.agentic ask "Calculate Toyota's FY2026 consolidated operating margin using operating income and sales revenues from the annual results." --mode hybrid --autonomous --trace --max-retries 1
+```
+
+Use `--autonomous` for model-selected actions, `--use-tools` for controlled tool routing, or neither for direct retrieval. Choose one mode per run. The diagram runs offline. The question requires an API key and an existing index for report searches.
+
+The autonomous mode allows up to five tool calls, including at most one initial search plus `--max-retries` extra searches (0 to 3, default 1). Repeated requests and over-budget actions stop execution. Each model turn includes previous tool results and can incur additional token charges. Use `--path-output reports/agent-path.md` to save a new execution diagram.
+
+### Choose report search or ratio calculation with ToolNode
+
+```powershell
+& $lc -m financial_research_ai.agentic graph --use-tools
+& $lc -m financial_research_ai.agentic ask "Operating income is 21 million and revenue is 120 million. What is the operating margin?" --use-tools --trace
+& $lc -m financial_research_ai.agentic ask $question --use-tools --mode hybrid --max-retries 1 --trace
+```
+
+The diagram runs offline. Both ask commands use a paid GPT planning call. Supply two explicit decimal amounts in the same units for a ratio. The calculator runs locally without a report index and prints the division, multiple and percentage. Check the displayed operand order.
+
+To calculate one operating margin from indexed reports, specify the company, fiscal year and scope.
+
+```powershell
+& $lc -m financial_research_ai.agentic ask "Calculate Toyota's FY2026 consolidated operating margin using operating income and sales revenues from the annual results." --mode hybrid --use-tools --trace --max-retries 1
+```
+
+Look for `search_reports`, then `calculate_margin` and `calculate_ratio` in the trace. The answer includes the formula and PDF pages. The calculator step does not count against the search retry limit.
+
+For report questions GPT can request a search or decline. Each retry uses a new planning call in place of a separate query rewrite. The estimate includes planning. Use `--max-retries 0` for at most one search. Omit both workflow flags for direct retrieval.
+
 
 ### Calculate operating margin
 
@@ -208,6 +285,8 @@ foreach ($mode in "vector","hybrid","rerank") {
 ```
 
 ## Offline tests
+
+Run either suite from the repository root. The SDK environment skips optional LangChain and LangGraph tests. The LangChain environment includes simulated tool calls, multi-search citation checks and execution limits. No API key or Toyota PDFs are required.
 
 ```powershell
 & $sdk -m unittest discover -s tests -v
