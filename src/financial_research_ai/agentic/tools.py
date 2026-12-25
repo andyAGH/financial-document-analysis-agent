@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from .guardrails import check_hits, check_question, screen
 from ..ask import FORMAT, INSTRUCTIONS
 from ..langchain_rag.ask import generation_cost, render_response, retrieval_chain
-from ..langchain_rag.models import chat_model
+from ..langchain_rag.models import chat_model, embedding_model
 from ..langchain_rag.retriever import existing_store
 from ..langchain_rag.vectorstore import DIRECTORY
 
@@ -59,6 +59,10 @@ def validate_operands(args, question):
         amounts.remove(value)
 
 
+class UnsafePassage(ValueError):
+    """Distinguish safety rejections from an unavailable index."""
+
+
 class SearchInput(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     query: str = Field(min_length=1, max_length=500, strict=True,
@@ -75,7 +79,10 @@ def build_search_tool(retrieve):
             raise ValueError("Search execution is disabled for this tool definition.")
         screen(query, limit=500)
         result = retrieve.invoke(query)
-        check_hits(result["hits"])
+        try:
+            check_hits(result["hits"])
+        except ValueError as exc:
+            raise UnsafePassage(str(exc)) from None
         passages = [{"id": i, "source": hit.source, "page": hit.page, "text": hit.text}
                     for i, hit in enumerate(result["hits"], 1)]
         # The model can receive the JSON. Python keeps the original hits for citations.
@@ -84,9 +91,12 @@ def build_search_tool(retrieve):
     return search_reports
 
 
-def local_search_tool(directory, k):
-    store, count = existing_store(directory or DIRECTORY, None)
-    retrieve = retrieval_chain(store, None, min(k, count), "bm25", allow_empty=True)
+def local_search_tool(directory, k, mode="bm25"):
+    if mode not in ("bm25", "hybrid"):
+        raise ValueError("Choose bm25 or hybrid.")
+    embeddings = embedding_model() if mode == "hybrid" else None
+    store, count = existing_store(directory or DIRECTORY, embeddings)
+    retrieve = retrieval_chain(store, embeddings, min(k, count), mode, allow_empty=True)
     return build_search_tool(retrieve)
 
 

@@ -274,3 +274,39 @@ Each metric counts passing cases divided by applicable cases. Task success requi
 ### Reading the live results
 
 The [live run](eval/RESULTS.md#live-agent-results) passed 11/11 tasks but only four cases required calculations. A 4/4 calculation score tells us how those four examples behaved. Both rejected inputs took zero model calls. Including those two cases gives a mean of 3.98 seconds, while the nine model-backed cases averaged 4.87 seconds. Use the same denominator when comparing runs.
+
+## Phase 8B - Local MCP server
+
+[The server](src/financial_research_ai/agentic/mcp_server.py) registers two protocol handlers. The SDK handles the handshake and JSON-RPC framing. The list handler converts the original Pydantic input models into JSON Schema. The call handler validates arguments with those same models before invoking an existing LangChain tool. Generic error responses avoid echoing private arguments.
+
+LangChain keeps rich Python objects in a tool message artifact. The server converts each search hit to a dictionary so its chunk ID and page survive the process boundary. The caller receives evidence and must still verify that the figures and units support the calculation. The standalone calculator only performs arithmetic.
+
+[Run the STDIO test](GUIDE.md#local-mcp-server) to exercise discovery and execution with the SDK client. The test uses synthetic reports and requires no paid services.
+
+## Phase 8C - MCP discovery and execution
+
+[The client](src/financial_research_ai/agentic/mcp_client.py) starts the server with the same Python interpreter. The SDK connects the two processes with pipes. After the initial handshake, `list_tools()` obtains the names, descriptions and input schemas. The client keeps only approved financial tools and reuses those definitions for the session.
+
+Interactive mode reads the required field names from the discovered schema. You supply the values. For example, the calculator gets two decimal strings. The client checks the schema before sending `tools/call`. A denominator of zero can satisfy the string pattern, so the server separately checks the arithmetic rule. An error leaves the session available for a corrected request.
+
+A successful call returns structured data. The client validates the response shape and screens passages before display. The standalone client does not establish whether an amount came from the correct financial period. That is a separate responsibility of the agent. [Try the commands](GUIDE.md#local-mcp-client).
+
+## Phase 8D - Connecting LangGraph to MCP
+
+[The adapter](src/financial_research_ai/agentic/mcp_adapter.py) checks that both discovered schemas match the argument validators. It wraps the approved functions as LangChain tools. Since the MCP client is asynchronous and the graph runs synchronously, an AnyIO portal runs the client event loop in another thread. One question uses one server connection across all tool calls, including approval pauses.
+
+[The graph](src/financial_research_ai/agentic/autonomous.py) passes the same tools to GPT and ToolNode. GPT proposes arguments and Python checks them before execution. Search dictionaries become Hit objects again so the existing citation logic can merge chunks across searches. The calculator returns its formula through the same ToolMessage path. The agent keeps control of approval and verification. An MCP failure stops the request without retrying it through a different backend.
+
+[Compare both routes](GUIDE.md#autonomous-agent-with-mcp) or [inspect the integration test](tests/test_mcp_agent.py).
+
+### Hybrid search through MCP
+
+The host selects the search mode at startup. GPT still supplies just the query. In hybrid mode the client passes the OpenAI key to the local server through its environment. The server embeds the query once, searches the stored Chroma vectors and combines that ranking with BM25 using reciprocal rank fusion. The returned score reflects rank positions, so it is not a cosine similarity. The agent estimates embedding cost from completed search queries. The calculator remains local to the server.
+
+## Phase 8E - MCP security and regression testing
+
+[The policy](src/financial_research_ai/agentic/mcp_policy.py) supplies local tool descriptions for display. Discovery checks tool names and input schemas. Server description changes are ignored. The agent binds its own descriptions to GPT. A matching declaration cannot prove what code the server runs. The server and host are both part of the trusted installation.
+
+The trusted server calculates the ratio. The client validates the response structure and screens formula text. Regression tests check known arithmetic results. For search, the client checks the requested hit limit, distinct IDs, filenames, content and size. The size check applies before the bundled server returns structured data and after the SDK decodes it in the client. It is not a transport-level memory limit.
+
+[The comparison](src/financial_research_ai/agentic/compare_mcp.py) checks two independent conditions. Each backend must satisfy the expected outcome and checks. Both must also agree on tool arguments, returned evidence, formulas, answers and execution counts. This catches both a shared bug that violates the rubric and a backend-specific change that a coarse pass rate might miss. The report records differences by field name without storing the compared payloads.

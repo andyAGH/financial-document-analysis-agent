@@ -48,7 +48,8 @@ def main():
     research_mode = research.add_mutually_exclusive_group()
     research_mode.add_argument("--autonomous", action="store_true", help="Let GPT choose each next action")
     research_mode.add_argument("--use-tools", action="store_true", help="Let GPT choose report search or ratio calculation")
-    research.add_argument("--mode", choices=("vector", "bm25", "hybrid", "rerank"), default="vector")
+    research.add_argument("--mode", choices=("vector", "bm25", "hybrid", "rerank"), help="Default: vector locally, bm25 with --mcp")
+    research.add_argument("--mcp", action="store_true", help="Use the local MCP server with --autonomous (bm25 or hybrid)")
     research.add_argument("--human-review", action="store_true", help="Allow clarification and require approval for one extra action")
     research.add_argument("--full-context", action="store_true", help="Resend full search history with --autonomous")
     research.add_argument("--top-k", type=int, default=5)
@@ -107,6 +108,11 @@ def main():
             print(f"{number}. {turn['question']}\n{turn['answer']}\n")
         return
     if args.command == "ask":
+        if args.mcp and not args.autonomous:
+            parser.error("--mcp requires --autonomous.")
+        args.mode = args.mode or ("bm25" if args.mcp else "vector")
+        if args.mcp and args.mode not in ("bm25", "hybrid"):
+            parser.error("--mcp supports --mode bm25 or hybrid.")
         if args.thread_id is not None and not args.autonomous:
             parser.error("--thread-id requires --autonomous.")
         if args.full_context and not args.autonomous:
@@ -118,7 +124,7 @@ def main():
         try:
             ask(args.question, args.top_k, args.mode, args.directory, args.trace, args.max_retries,
                 args.path_output, args.use_tools, args.autonomous, args.full_context, args.thread_id,
-                args.human_review, langsmith=args.langsmith)
+                args.human_review, langsmith=args.langsmith, mcp=args.mcp)
         except (ValueError, OSError) as error:
             parser.error(str(error))
         return

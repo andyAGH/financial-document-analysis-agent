@@ -98,10 +98,13 @@ def prepare_answer(state):
         raise ValueError("Invalid final answer, calculation or citation. Answer withheld.") from None
 
 
-def build_agent_graph(chat, retrieve, max_retries=1, *, full_context=False, human_review=False):
+def build_agent_graph(chat, retrieve, max_retries=1, *, full_context=False, human_review=False,
+                      financial_tools=None):
     if max_retries not in range(4):
         raise ValueError("Use 0 to 3 extra searches.")
-    tools = [build_search_tool(retrieve), calculate_ratio]
+    # GPT and ToolNode must use the same backend. Human review always stays local.
+    tools = (list(financial_tools) if financial_tools is not None
+             else [build_search_tool(retrieve), calculate_ratio])
     if human_review:
         tools.append(ask_human)
     search_limit = max_retries + 1

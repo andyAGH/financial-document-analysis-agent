@@ -1,6 +1,7 @@
 """Route research questions according to the available evidence."""
 
 import json
+from contextlib import ExitStack
 from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
@@ -326,11 +327,13 @@ def show_research_usage(result, mode):
 
 def ask(question: str, k: int, mode: str, directory: Path | None, trace: bool, max_retries=1,
         path_output: Path | None = None, use_tools=False, autonomous=False, full_context=False, thread_id=None,
-        human_review=False, *, langsmith=False):
+        human_review=False, *, langsmith=False, mcp=False):
     from .observability import trace_run
 
     check_question(question)
     question = question.strip()
+    if mcp and (not autonomous or mode not in ("bm25", "hybrid") or not 1 <= k <= 20):
+        raise ValueError("--mcp requires --autonomous, BM25 or hybrid and --top-k between 1 and 20.")
     if human_review and not autonomous:
         raise ValueError("--human-review requires --autonomous.")
     if thread_id is not None and not autonomous:
@@ -340,8 +343,17 @@ def ask(question: str, k: int, mode: str, directory: Path | None, trace: bool, m
     if not question or k < 1 or (mode == "rerank" and k > 20):
         raise ValueError("Provide a question and positive --top-k (maximum 20 for rerank).")
     try:
-        with tracing_context(enabled=False), trace_run(langsmith, mode) as monitor:
-            embeddings, chat = openai_models()
+        with tracing_context(enabled=False), trace_run(langsmith, mode) as monitor, ExitStack() as stack:
+            remote = None
+            if mcp:
+                from .mcp_adapter import mcp_tools
+                from ..langchain_rag.models import chat_model
+                remote = stack.enter_context(mcp_tools(directory, k, mode))
+                if trace:
+                    print(f"MCP | {mode} | discovered " + ", ".join(tool.name for tool in remote))
+                chat, embeddings = chat_model(), None
+            else:
+                embeddings, chat = openai_models()
 
             @lru_cache(maxsize=1)
             def open_index():
@@ -353,7 +365,7 @@ def ask(question: str, k: int, mode: str, directory: Path | None, trace: bool, m
             if autonomous:
                 from .autonomous import build_agent_graph
                 graph = build_agent_graph(chat, retrieve, max_retries, full_context=full_context,
-                                          human_review=human_review)
+                                          human_review=human_review, financial_tools=remote)
             else:
                 graph = build_research_graph(None, embeddings, chat, k, mode, max_retries, use_tools,
                                              retrieve=retrieve if use_tools else open_index())

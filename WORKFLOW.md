@@ -181,6 +181,50 @@ graph TD;
 	classDef last fill:#bfb6fc
 ```
 
+## MCP tool execution
+
+The compiled graph keeps the same nodes. With [MCP enabled](GUIDE.md#autonomous-agent-with-mcp), the host launches one local server per question. The adapter checks the two tool names and input schemas, then binds locally defined descriptions. Human clarification, budget approval and citation checks stay in the host.
+
+```mermaid
+sequenceDiagram
+    participant H as LangGraph host
+    participant G as GPT
+    participant C as MCP client
+    participant S as Local server
+    participant D as ChromaDB
+    H->>C: Start session
+    C->>S: Initialize and list tools
+    S-->>C: Tool definitions
+    C-->>H: Approved tools
+    loop While another financial tool is needed
+        H->>G: Question, context and tool schemas
+        G-->>H: Proposed tool and arguments
+        H->>H: Check arguments, limits and required approvals
+        H->>C: Execute approved request
+        alt Report search
+            C->>S: search_reports
+            S->>D: Read indexed passages for BM25
+            opt Hybrid mode
+                S->>S: Embed query via OpenAI
+                S->>D: Search stored vectors
+                S->>S: Fuse both rankings with RRF
+            end
+            S-->>C: Screened hits with chunk IDs and pages
+        else Ratio calculation
+            C->>S: calculate_ratio
+            S-->>C: Decimal formula
+        end
+        C->>C: Validate structured result and size
+        C-->>H: Restore tool result and citation metadata
+    end
+    H->>G: Request final response
+    G-->>H: Draft answer
+    H->>H: Validate references and review cited claims
+    H->>C: Close session
+```
+
+This sequence shows successful calls. A rejected contract or invalid result stops execution. The agent does not silently retry through local tools. See [security controls and regression checks](GUIDE.md#compare-local-and-mcp-workflows).
+
 ## Observing the autonomous workflow
 
 The [live evaluation](eval/RESULTS.md#live-agent-results) exercised the autonomous graph with fixed evidence. The margin case completed eight node visits and four model replies. Two other requests stopped before entering the graph. [LangSmith tracing](GUIDE.md#optional-langsmith-tracing) is optional for individual questions. The evaluation runner records local metrics and disables automatic tracing.

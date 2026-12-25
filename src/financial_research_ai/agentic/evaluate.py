@@ -120,17 +120,18 @@ def score(case, outcome, state, tools, searches, replies):
     return checks
 
 
-def evaluate(case, documents, model=None):
+def evaluate(case, documents, model=None, *, financial_tools=None, calls=None, answers=None):
     # Search is controlled in both modes. The model never sees the expected checks.
     hits = []
-    for key in case.get("documents", []):
+    for key in case.get("documents", []) if financial_tools is None else ():
         page, text = documents[key]
         hits.append(Hit(1, key, "example.pdf", page, text))
     retrieve = Mock()
     retrieve.invoke.return_value = {"hits": hits}
     chat = scripted_chat(case) if model is None else model
     chat = ModelAudit(chat, case.get("prior"))
-    graph = build_agent_graph(chat, retrieve, max_retries=0, human_review="reply" in case)
+    graph = build_agent_graph(chat, retrieve, max_retries=0, human_review="reply" in case,
+                              financial_tools=financial_tools)
     visits = Visits()
     state = {}
     recent = [case["prior"]] if "prior" in case else None
@@ -142,12 +143,17 @@ def evaluate(case, documents, model=None):
         except ValueError as exc:
             # Only known guardrail errors qualify as expected rejections.
             outcome = {"Suspicious instructions or control characters detected. Request blocked.": "blocked",
+                       "Report passage blocked by safety checks.": "blocked",
                        "Invalid final answer, calculation or citation. Answer withheld.": "invalid",
                        "Mixed currencies or scales. Supply both amounts in the same units.": "mixed"
                        }.get(str(exc), "error:ValueError")
         except Exception as exc:
             outcome = "error:" + type(exc).__name__
-    checks = score(case, outcome, state, visits.tools, retrieve.invoke.call_count, reply.call_count)
+    elapsed = perf_counter() - started
+    if answers is not None:
+        answers.append(state.get("answer"))
+    searches = retrieve.invoke.call_count if calls is None else sum(c["name"] == SEARCH for c in calls)
+    checks = score(case, outcome, state, visits.tools, searches, reply.call_count)
     if recent:
         checks["history"] = chat.history_seen
     if case["outcome"] == "blocked":
@@ -159,7 +165,7 @@ def evaluate(case, documents, model=None):
         cost = float(sum(chat.fees))
     return {"model_calls": len(chat.fees), "estimated_usd": cost,
             "id": case["id"], "outcome": outcome, "tools": visits.tools, "checks": checks,
-            "steps": visits.steps, "seconds": round(perf_counter() - started, 3)}
+            "steps": visits.steps, "seconds": round(elapsed, 3)}
 
 
 def regressions(previous, report):

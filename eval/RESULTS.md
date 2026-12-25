@@ -76,3 +76,16 @@ The 25 model replies cost an estimated $0.019287 in total. Summed case time was 
 | Previous exchange delivered and clarification requested | 1/1 each |
 
 The [offline suite](../GUIDE.md#agent-evaluation-and-regression-testing) also passed 18/18 scripted cases. The seven additional cases cover a malicious passage, an invalid citation, an unsupported claim, mixed currencies, duplicate searches and both budget approval decisions. [Scoring rules](../LESSONS.md#phase-7i2-to-7i4---agent-evaluation)
+
+## Local and MCP comparison
+
+One offline comparison used the autonomous graph, scripted model replies and BM25 over the same temporary four-passage Example Motors index. Both routes ran the same 18 scenarios. The unsafe-passage query targeted a distinctive word in the malicious fixture because all four passages shared one index.
+
+| Route | Passed | Summed graph time |
+|---|---:|---:|
+| Local Python tools | 18/18 | 0.191 s |
+| MCP over STDIO | 18/18 | 0.480 s |
+
+The two routes agreed on tool calls and results, answers, checks, step counts and model reply counts. MCP startup and discovery took a separate 3.531 seconds once for the batch. A normal agent CLI invocation opens a fresh session per question. These timings exclude model inference and do not predict live agent latency.
+
+A separate spot check on the Toyota index returned identical top-five BM25 hits for three queries covering operating income, sales revenues and the consolidated balance sheet. It checked retrieval only. Neither comparison measured live GPT or paid hybrid search. [Run the comparison](../GUIDE.md#compare-local-and-mcp-workflows).

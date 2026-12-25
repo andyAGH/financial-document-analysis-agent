@@ -408,3 +408,83 @@ The [recorded live run](eval/RESULTS.md#live-agent-results) passed 11/11 cases. 
 ```powershell
 & $lc -m financial_research_ai.agentic.evaluate --live --baseline live-baseline.report.json --output live-comparison.report.json
 ```
+
+## Local MCP server
+
+Run from the repository root. Refresh the LangChain extra once for an existing environment.
+
+```powershell
+$lc = ".\.venv-langchain\Scripts\python.exe"
+& $lc -m pip install -e ".[langchain]"
+& $lc -m financial_research_ai.agentic.mcp_server --help
+& $lc -m unittest discover -s tests -p test_mcp_server.py -v
+```
+
+The test starts its own server and uses a temporary index. To launch the server directly, use the following command.
+
+```powershell
+& $lc -m financial_research_ai.agentic.mcp_server --directory .chroma/toyota_words --top-k 5
+```
+
+A blank terminal is normal. The server waits for MCP messages over standard input. Stop it with Ctrl+C. A client normally launches this command itself. No HTTP port is required. Default BM25 needs no API key. Add `--mode hybrid` at server startup to use OpenAI query embeddings. Connect only trusted clients because search returns report text.
+
+| Tool | Required fields | Structured result |
+|---|---|---|
+| `search_reports` | `query` as a string of 1 to 500 characters | `hits` with chunk ID, source, page, text and BM25 or RRF score |
+| `calculate_ratio` | `numerator` and `denominator` as decimal strings | `formula` with the ratio and percentage |
+
+Search requires an existing Chroma index. The server uses local BM25 and returns up to five hits by default. Set the limit from 1 to 20 at startup. The calculator works without an index. The agent calls tools directly by default. Use [autonomous MCP mode](#autonomous-agent-with-mcp) to route them through the server.
+
+## Local MCP client
+
+Run these commands from the repository root using the [server environment](#local-mcp-server). Each command starts and closes its own server process. No separate terminal is needed. BM25 works offline. Hybrid requires OPENAI_API_KEY and sends each search query to OpenAI for paid embedding.
+
+```powershell
+$lc = ".\.venv-langchain\Scripts\python.exe"
+& $lc -m financial_research_ai.agentic.mcp_client list
+& $lc -m financial_research_ai.agentic.mcp_client calculate_ratio 21 120
+& $lc -m financial_research_ai.agentic.mcp_client --top-k 2 search_reports "Toyota FY2026 operating income"
+& $lc -m financial_research_ai.agentic.mcp_client --mode hybrid --top-k 5 search_reports "Toyota FY2026 operating income"
+& $lc -m financial_research_ai.agentic.mcp_client interactive
+```
+
+In interactive mode, enter `list` to inspect the schemas. Enter `calculate_ratio`, then supply `21` and `120` at the two prompts. Enter `search_reports` followed by your query. Enter `quit` to close the session.
+
+Place `--mode`, `--directory` and `--top-k` before the command. These settings apply for the whole session. Search prints full passages and citation metadata to the terminal. Treat this output as private. A BM25 match alone does not verify a claim. The client runs local tools directly and does not generate a GPT answer.
+
+## Autonomous agent with MCP
+
+From the repository root, use the LangChain environment with OPENAI_API_KEY set. The agent starts and closes the server automatically. The examples use paid GPT requests and may send retrieved report text to OpenAI.
+
+```powershell
+$lc = ".\.venv-langchain\Scripts\python.exe"
+$question = "Calculate Toyota's FY2026 operating margin."
+& $lc -m financial_research_ai.agentic ask $question --autonomous --mcp --trace
+& $lc -m financial_research_ai.agentic ask $question --autonomous --mode bm25 --trace
+& $lc -m financial_research_ai.agentic ask $question --autonomous --mcp --mode hybrid --trace
+```
+
+The first command uses MCP. The second calls the local tools directly with the same retrieval method. The model may choose different queries each time. The third command combines BM25 and vector rankings with reciprocal rank fusion. It adds one paid query embedding per search and reuses the stored document vectors. With MCP, BM25 is the default and `--top-k` accepts 1 to 20. Use `--directory` to select the existing Chroma index. Add `--human-review` for local clarification and budget approval. Without MCP, search defaults to vector and all original modes remain available.
+
+For a free integration test with scripted model decisions, use the following command.
+
+```powershell
+& $lc -m unittest discover -s tests -p test_mcp_agent.py -v
+```
+
+## Compare local and MCP workflows
+
+Run from the repository root. The comparison uses a temporary synthetic Chroma index, scripted GPT responses and one local MCP server. No keys or Toyota files are needed.
+
+```powershell
+$lc = ".\.venv-langchain\Scripts\python.exe"
+& $lc -m financial_research_ai.agentic.compare_mcp
+& $lc -m financial_research_ai.agentic.compare_mcp --output comparison.report.json
+& $lc -m unittest discover -s tests -p "test_mcp*.py" -v
+```
+
+The second command repeats the comparison and writes a new report. Choose an unused filename ending in `.report.json` in the repository root to keep it Git-ignored. An unmet scenario expectation or a behavioural difference produces a nonzero exit status. Timings are informational. See [comparison results](eval/RESULTS.md#local-and-mcp-comparison).
+
+The client launches the configured Python environment in isolated mode. BM25 forwards no API key. For hybrid search, set `MCP_EMBEDDING_API_KEY` to use a separate embedding credential in the child process. Otherwise the client forwards `OPENAI_API_KEY` for hybrid only. The agent still needs its own OpenAI key. Never supply keys as command arguments.
+
+Only run the bundled server from a trusted installation. The client checks tool names and input schemas, uses local descriptions and validates structured responses. The server performs the calculation once. Reduce `--top-k` if a search exceeds the 256 KiB structured payload limit. These checks do not sandbox the child process or authenticate third-party services.

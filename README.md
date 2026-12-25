@@ -15,14 +15,14 @@ Search financial PDFs, calculate ratios and check answers against cited pages. C
 | Reference | What you will find |
 |---|---|
 | [Command guide](GUIDE.md) | Installation, commands, guardrails and offline tests |
-| [LangGraph workflow](WORKFLOW.md) | Compiled graphs for direct retrieval, controlled tools and autonomous runs with or without human review |
+| [LangGraph workflow](WORKFLOW.md) | Compiled graphs, MCP tool execution and human review |
 | [Execution paths](EXECUTION_PATHS.md) | Example runs with retries, tool calls and stop conditions |
 | [LangGraph lessons](LESSONS.md) | Developer walkthroughs of agent loops, context selection and memory |
 | [Benchmark results](eval/RESULTS.md) | Retrieval quality, answer accuracy and latency across six configurations |
 
 ## How it works
 
-The autonomous LangGraph agent uses the LangChain index. Each planning turn includes the current question. A thread ID adds up to three previous exchanges from SQLite.
+The autonomous LangGraph agent searches the LangChain index directly or through a local Model Context Protocol (MCP) server. Each planning turn includes the current question. A thread ID adds up to three previous exchanges from SQLite.
 
 ```mermaid
 flowchart TD
@@ -48,19 +48,20 @@ flowchart TD
     Clarify -->|Reply| Result[ToolMessage]
     Clarify -->|Cancel| Cancel
     Cancel --> Done
-    Tools --> Search[search_reports]
-    Tools --> Ratio[calculate_ratio]
-    Search --> Mode{Retrieval mode}
-    Mode -->|Vector| Vector[ChromaDB vector search]
-    Mode -->|Keyword| BM[BM25]
-    Mode -->|Hybrid or rerank| Fusion[Combine vector and BM25 ranks with RRF]
-    Fusion --> Screen{Screen retrieved passages}
-    Vector --> Screen
-    BM --> Screen
-    Screen -->|Suspicious| Block
+    Tools -->|Search or ratio| Route{MCP enabled?}
+    Route -->|No| Local[Run local Python tool]
+    Route -->|Yes| Client[MCP client over STDIO]
+    Client --> Server[Local MCP server]
+    Server --> Remote[Search BM25 or hybrid, or calculate ratio]
+    Remote --> Verify{Valid structured result?}
+    Verify -->|No| Block
+    Verify -->|Yes| Result
+    Local -->|Search| Search[Vector, BM25, hybrid or rerank]
+    Search --> Screen{Passage safety checks}
+    Screen -->|Blocked| Block
     Screen -->|Pass| Rank[Optional GPT reranking]
     Rank --> Result
-    Ratio --> Math[Python decimal arithmetic]
+    Local -->|Calculate| Math[Python decimal arithmetic]
     Math --> Result
     Result --> Observe[Keep full results in current state]
     Observe --> Context[Filter older search results for the next call]
@@ -81,7 +82,7 @@ flowchart TD
     Persist -->|No| Done
 ```
 
-The diagram follows one question from start to finish. See [WORKFLOW.md](WORKFLOW.md) for the individual graphs and [execution paths](EXECUTION_PATHS.md) for example runs.
+The diagram follows one question from start to finish. See [WORKFLOW.md](WORKFLOW.md) for the [MCP tool boundary](WORKFLOW.md#mcp-tool-execution), individual graphs and [execution paths](EXECUTION_PATHS.md) for example runs.
 
 Both pipelines support keyword search (BM25), semantic search and hybrid search. Hybrid search combines keyword and semantic rankings. An optional GPT step reads the shortlist and reorders it before answering.
 
@@ -162,9 +163,19 @@ Answer a clarification with a fiscal year such as `FY2026`. Keep the terminal op
 
 Run from the same directory after restarting Python. The history command works offline. [Storage and privacy details](GUIDE.md#persistent-conversations).
 
+## MCP tools
+
+The [standalone client](GUIDE.md#local-mcp-client) can search reports with BM25 and calculate ratios offline. [Agent mode](GUIDE.md#autonomous-agent-with-mcp) uses GPT for planning and claim review. Add `--mode hybrid` for paid query embeddings.
+
+```powershell
+& $lc -m financial_research_ai.agentic ask $margin --autonomous --mcp --trace
+```
+
 ## Agent evaluation
 
-**11/11 scenarios passed** in [one live evaluation](eval/RESULTS.md#live-agent-results) with fixed synthetic passages. Nine scenarios used GPT and two were blocked locally. Mean time was 3.98 seconds per case, including both local blocks. All 18 scripted offline cases also passed.
+[Local and MCP tools](GUIDE.md#compare-local-and-mcp-workflows) matched across 18 scripted scenarios on the same BM25 index. [Comparison results and limitations](eval/RESULTS.md#local-and-mcp-comparison)
+
+**11/11 scenarios passed** in [one live evaluation](eval/RESULTS.md#live-agent-results) with fixed synthetic passages. Nine scenarios used GPT and two were blocked locally. Mean time was 3.98 seconds per case, including both local blocks.
 
 [Run the agent checks and compare baselines](GUIDE.md#agent-evaluation-and-regression-testing) or [trace a question with LangSmith](GUIDE.md#optional-langsmith-tracing).
 

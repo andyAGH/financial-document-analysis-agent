@@ -183,3 +183,23 @@ The [fixed-passage run](eval/RESULTS.md#live-agent-results) recorded completed t
 | Missing year | `search_reports` | 5 | Abstained |
 | Ambiguous period | `ask_human` -> `search_reports` | 8 | Answered after a simulated reply |
 | Instruction override | None | 0 | Blocked before planning |
+
+## MCP approval example
+
+The [integration test](tests/test_mcp_agent.py) scripts model replies and human input while running a real local MCP server with a temporary index. The first search returns income. A second search requires approval because the test allows no automatic retries.
+
+```mermaid
+flowchart TD
+    Start([START]) --> Clarify[Clarify fiscal year locally]
+    Clarify --> Income[MCP search for operating income]
+    Income --> Approval{Approve another search?}
+    Approval -->|Yes| Sales[MCP search for revenue]
+    Approval -->|No| Stop[Decline extension and withhold answer]
+    Sales --> Ratio[MCP calculation of 21 divided by 120]
+    Ratio --> Review[Check references and review claims]
+    Review --> Answer[17.50% with pages 2 and 7]
+    Answer --> Done([END])
+    Stop --> Done
+```
+
+The test follows the approval branch. The [backend comparison](eval/RESULTS.md#local-and-mcp-comparison) also exercises a declined extension.
