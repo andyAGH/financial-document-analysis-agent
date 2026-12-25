@@ -56,6 +56,7 @@ def main():
                           help="Extra searches after insufficient evidence (default 1)")
     research.add_argument("--directory", type=Path, help="Chroma index directory")
     research.add_argument("--path-output", type=Path, help="Save this run as a new .md or .mmd diagram")
+    research.add_argument("--langsmith", action="store_true", help="Export a content-free step trace to LangSmith")
     research.add_argument("--trace", action="store_true", help="Show node updates locally")
 
     # Accept the original calculator flags without the margin subcommand.
@@ -117,7 +118,7 @@ def main():
         try:
             ask(args.question, args.top_k, args.mode, args.directory, args.trace, args.max_retries,
                 args.path_output, args.use_tools, args.autonomous, args.full_context, args.thread_id,
-                args.human_review)
+                args.human_review, langsmith=args.langsmith)
         except (ValueError, OSError) as error:
             parser.error(str(error))
         return

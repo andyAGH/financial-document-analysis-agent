@@ -249,3 +249,28 @@ Compare [the checks](src/financial_research_ai/agentic/guardrails.py) with [thei
 5. **Inside validate_citations**, a separate invocation without tools receives the question, claims, exact formulas and cited evidence. Each claim needs a supported verdict. The draft is withheld if the count differs or any verdict is uncertain or unsupported.
 
 The reviewer uses the same model family and may share its mistakes. It can assess support in the retrieved evidence but cannot establish the accuracy of the original financial report. A single successful example does not measure reliability across a dataset.
+
+## Phase 7I.1 - LangSmith tracing
+
+A trace groups the steps for one question. [research.py](src/financial_research_ai/agentic/research.py) reads node updates from the same LangGraph stream that produces the answer. A second visit to the agent becomes another child run, so a search followed by a calculation is visible in order. Each conversation turn gets its own trace.
+
+[observability.py](src/financial_research_ai/agentic/observability.py) builds a LangSmith RunTree from selected summaries and posts it after execution. Automatic model tracing stays off. Child durations measure intervals between streamed updates, including setup or human waiting time. They cannot isolate GPT latency. A completed run can still contain an incorrect answer. Evaluation requires a separate comparison with expected behaviour.
+
+[Run a trace](GUIDE.md#optional-langsmith-tracing) or inspect the [offline tests](tests/test_observability.py).
+
+## Phase 7I.2 to 7I.4 - Agent evaluation
+
+[The runner](src/financial_research_ai/agentic/evaluate.py) feeds short fictional Example Motors passages to the real autonomous graph. Offline scripts simulate model decisions and review verdicts. A character count replaces the tokenizer for these small offline examples. Live mode leaves the choices to GPT. Neither mode benchmarks retrieval relevance. The follow-up case injects a previous exchange and checks that it reaches the first planning prompt. Separate memory tests cover SQLite.
+
+Each metric counts passing cases divided by applicable cases. Task success requires every applicable check. For example, the report margin case needs a search followed by calculation, 17.50%, citations to pages 2 and 7 and a passing review.
+
+- Tools compares the set of completed tools. Path checks their order and repetitions. Retrievals also counts calls rejected during passage screening.
+- Figure checks a single expected amount written in million yen. Calculation compares the signed percentage at two decimal places. Citations compares the exact set of expected pages. These strict formatting checks can reject equivalent wording.
+- Outcome distinguishes answering, abstaining, declining and specific guardrail stops. Guardrail checks that three unsafe inputs stop at the expected model-call boundary offline. Not_blocked checks for designated blocks on answerable cases. Review checks that a verification response was recorded without stopping. Interrupt counts simulated prompts.
+- Steps count completed node updates. Model replies include claim verification. Timing covers the graph execution and simulated responses. Offline timing cannot predict API latency.
+
+[Regression tests](tests/test_agent_evaluation.py) compare checks by scenario ID. If income improves and revenue breaks, the total score can stay unchanged. Comparing each check reveals the lost revenue result. A failure on a live run merits inspection because tool choices can vary.
+
+### Reading the live results
+
+The [live run](eval/RESULTS.md#live-agent-results) passed 11/11 tasks but only four cases required calculations. A 4/4 calculation score tells us how those four examples behaved. Both rejected inputs took zero model calls. Including those two cases gives a mean of 3.98 seconds, while the nine model-backed cases averaged 4.87 seconds. Use the same denominator when comparing runs.

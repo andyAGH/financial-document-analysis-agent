@@ -162,6 +162,12 @@ Answer a clarification with a fiscal year such as `FY2026`. Keep the terminal op
 
 Run from the same directory after restarting Python. The history command works offline. [Storage and privacy details](GUIDE.md#persistent-conversations).
 
+## Agent evaluation
+
+**11/11 scenarios passed** in [one live evaluation](eval/RESULTS.md#live-agent-results) with fixed synthetic passages. Nine scenarios used GPT and two were blocked locally. Mean time was 3.98 seconds per case, including both local blocks. All 18 scripted offline cases also passed.
+
+[Run the agent checks and compare baselines](GUIDE.md#agent-evaluation-and-regression-testing) or [trace a question with LangSmith](GUIDE.md#optional-langsmith-tracing).
+
 ## Evaluation summary
 
 The benchmark covers the SDK and LangChain pipelines. It excludes all three LangGraph modes.

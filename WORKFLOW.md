@@ -180,3 +180,7 @@ graph TD;
 	classDef first fill-opacity:0
 	classDef last fill:#bfb6fc
 ```
+
+## Observing the autonomous workflow
+
+The [live evaluation](eval/RESULTS.md#live-agent-results) exercised the autonomous graph with fixed evidence. The margin case completed eight node visits and four model replies. Two other requests stopped before entering the graph. [LangSmith tracing](GUIDE.md#optional-langsmith-tracing) is optional for individual questions. The evaluation runner records local metrics and disables automatic tracing.

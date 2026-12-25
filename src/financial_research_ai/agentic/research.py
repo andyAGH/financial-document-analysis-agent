@@ -223,13 +223,13 @@ def build_research_graph(store, embeddings, chat, k=5, mode="vector", max_retrie
     return builder.compile()
 
 
-def run_graph(graph, question, trace=False, path_output: Path | None = None, *, recent=None):
+def run_graph(graph, question, trace=False, path_output: Path | None = None, *, recent=None, monitor=None):
     check_question(question)
     initial = {"question": question}
     if recent:
         initial["recent"] = recent
     review = bool(graph.checkpointer)
-    if not review and not trace and path_output is None:
+    if not review and not trace and path_output is None and monitor is None:
         return graph.invoke(initial)
     from .visualize import check_output, execution_mermaid, save_diagram
 
@@ -251,6 +251,8 @@ def run_graph(graph, question, trace=False, path_output: Path | None = None, *, 
             continue
         for node, update in data.items():
             visited.append(node)
+            if monitor is not None:
+                monitor.step(node, update)
             if not trace:
                 continue
             print(f"{node} | added {', '.join(update)}", flush=True)
@@ -324,7 +326,9 @@ def show_research_usage(result, mode):
 
 def ask(question: str, k: int, mode: str, directory: Path | None, trace: bool, max_retries=1,
         path_output: Path | None = None, use_tools=False, autonomous=False, full_context=False, thread_id=None,
-        human_review=False):
+        human_review=False, *, langsmith=False):
+    from .observability import trace_run
+
     check_question(question)
     question = question.strip()
     if human_review and not autonomous:
@@ -336,7 +340,7 @@ def ask(question: str, k: int, mode: str, directory: Path | None, trace: bool, m
     if not question or k < 1 or (mode == "rerank" and k > 20):
         raise ValueError("Provide a question and positive --top-k (maximum 20 for rerank).")
     try:
-        with tracing_context(enabled=False):
+        with tracing_context(enabled=False), trace_run(langsmith, mode) as monitor:
             embeddings, chat = openai_models()
 
             @lru_cache(maxsize=1)
@@ -354,10 +358,10 @@ def ask(question: str, k: int, mode: str, directory: Path | None, trace: bool, m
                 graph = build_research_graph(None, embeddings, chat, k, mode, max_retries, use_tools,
                                              retrieve=retrieve if use_tools else open_index())
             if thread_id is None:
-                result = run_graph(graph, question, trace, path_output)
+                result = run_graph(graph, question, trace, path_output, monitor=monitor)
             else:
                 from .memory import ask_thread
-                result = ask_thread(graph, question, thread_id, trace, path_output)
+                result = ask_thread(graph, question, thread_id, trace, path_output, monitor=monitor)
     except APIError as exc:
         raise ValueError(f"OpenAI request failed ({type(exc).__name__}, HTTP "
                          f"{getattr(exc, 'status_code', 'unavailable')}).") from None

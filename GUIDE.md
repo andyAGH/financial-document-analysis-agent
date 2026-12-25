@@ -196,6 +196,22 @@ Print the [compiled workflow](WORKFLOW.md) or save it locally. No API key, PDF o
 
 Use a new filename in an existing folder. Open a Markdown export in a Mermaid-enabled preview or on GitHub. Use the .mmd format for raw Mermaid source.
 
+### Optional LangSmith tracing
+
+Create a LangSmith API key in your workspace. In PowerShell, set it for this session with a masked prompt. Use the endpoint for your workspace if it differs from the SDK default.
+
+```powershell
+$lc = ".\.venv-langchain\Scripts\python.exe"
+$env:LANGSMITH_API_KEY = [System.Net.NetworkCredential]::new("", (Read-Host "LangSmith API key" -AsSecureString)).Password
+$env:LANGSMITH_PROJECT = "financial-document-analysis-agent"
+& $lc -m financial_research_ai.agentic ask "Calculate 21 / 120 as a percentage" --autonomous --langsmith
+Remove-Item Env:LANGSMITH_API_KEY
+```
+
+Open the project in [LangSmith](https://smith.langchain.com/) and look for `financial.ask` using the printed trace ID. This example needs an OpenAI key and incurs normal model charges. LangSmith usage may also incur charges. Keep keys out of source files.
+
+Add `--langsmith` to any agentic `ask` command. Omit it for local-only tracing. Leave global `LANGSMITH_TRACING` unset. The optional export sends step names, timestamps, retrieval mode, selected counts, known tool names, verification flags and generic failure status plus SDK metadata. It excludes questions, answers, passages, tool arguments, conversation IDs and raw exceptions. Local `--trace` can show sensitive details. An export failure may leave a partial trace.
+
 ### Record a question's execution path
 
 ```powershell
@@ -363,4 +379,32 @@ Run either suite from the repository root. The SDK environment skips optional La
 ```powershell
 & $sdk -m unittest discover -s tests -v
 & $lc -m unittest discover -s tests -v
+```
+
+## Agent evaluation and regression testing
+
+Run from the repository root in PowerShell using the LangChain environment. The default command runs 18 cases without a key, index, private reports or LangSmith export.
+
+```powershell
+$lc = ".\.venv-langchain\Scripts\python.exe"
+& $lc -m financial_research_ai.agentic.evaluate
+& $lc -m financial_research_ai.agentic.evaluate --output baseline.report.json
+& $lc -m financial_research_ai.agentic.evaluate --baseline baseline.report.json --output current.report.json
+& $lc -m unittest discover -s tests -p test_agent_evaluation.py
+```
+
+Use a fresh filename for each output. Root-level *.report.json files are Git-ignored. Reports contain case IDs, outcomes, tool names, checks, timings, model reply counts and estimated cost when available. Baselines must match the mode, dataset and checks. Exit code 1 means at least one expectation failed, even if it failed previously. A regression is a previously passing check that now fails. Time and cost are informational.
+
+For an optional paid run, set OPENAI_API_KEY. The 11 eligible cases use the configured GPT planner and claim reviewer. The search tool returns fixed passages independent of query wording. No embeddings or private Chroma data are used. Responses to clarification are simulated. Scenarios that force particular faulty model replies or budget overruns run offline only.
+
+```powershell
+& $lc -m financial_research_ai.agentic.evaluate --live --output live-baseline.report.json
+```
+
+To compare a later live run, add `--baseline live-baseline.report.json` and change the output filename. Each case runs once. Review failures individually before treating a model change as persistent. [Scenario definitions](eval/agent_cases.json) and [scoring notes](LESSONS.md#phase-7i2-to-7i4---agent-evaluation).
+
+The [recorded live run](eval/RESULTS.md#live-agent-results) passed 11/11 cases. To compare a new run with your own saved baseline, use a fresh output filename. This command incurs API charges.
+
+```powershell
+& $lc -m financial_research_ai.agentic.evaluate --live --baseline live-baseline.report.json --output live-comparison.report.json
 ```

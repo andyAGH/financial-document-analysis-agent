@@ -41,7 +41,7 @@ def conversation_graph(saver, answer):
     return graph.compile(checkpointer=saver)
 
 
-def ask_thread(graph, question, thread_id, trace=False, path_output=None, database=DATABASE):
+def ask_thread(graph, question, thread_id, trace=False, path_output=None, database=DATABASE, *, monitor=None):
     from .research import run_graph
 
     check_question(question)
@@ -51,7 +51,7 @@ def ask_thread(graph, question, thread_id, trace=False, path_output=None, databa
     def answer(prompt, recent):
         if trace:
             print(f"Thread {thread_id} | {len(recent)} previous exchanges in context")
-        result.update(run_graph(graph, prompt, trace, path_output, recent=recent))
+        result.update(run_graph(graph, prompt, trace, path_output, recent=recent, monitor=monitor))
         # Keep the clarification with the original question for future follow-ups.
         details = "".join("\nClarification: " + text for text in result.get("clarifications", []))
         screen(result["answer"])
