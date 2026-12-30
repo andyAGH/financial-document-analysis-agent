@@ -4,11 +4,11 @@
 
 Search financial PDFs, calculate ratios and check answers against cited pages. Compare two retrieval pipelines or use a LangGraph agent to choose when to search, calculate and finish.
 
-> **How much less cash did Toyota use for investing activities in FY2026 than in FY2025?**
->
-> Toyota used ¥2,669.4 billion less.
->
-> *Toyota FY2026 financial summary, PDF page 8.*
+## Agent demo
+
+![MCP hybrid search retrieves five passages and calculates Toyota's FY2026 operating margin of 7.43%, citing PDF page 6.](docs/assets/agent-demo.gif)
+
+Condensed replay of a real [MCP and hybrid search run](GUIDE.md#autonomous-agent-with-mcp). The agent divided operating income of ¥3,766.2 billion by sales revenues of ¥50,684.9 billion and checked both figures against page 6 of Toyota's FY2026 financial summary. Timing and estimated cost are specific to this run.
 
 ## Documentation
 
