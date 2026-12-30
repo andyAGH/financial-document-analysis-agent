@@ -6,7 +6,11 @@ Search financial PDFs, calculate ratios and check answers against cited pages. C
 
 ## CLI demo
 
-![MCP hybrid search retrieves five passages and calculates Toyota's FY2026 operating margin of 7.43%, citing PDF page 6.](docs/assets/agent-demo.gif)
+```powershell
+.\.venv-langchain\Scripts\python.exe -m financial_research_ai.agentic ask "Calculate Toyota's FY2026 consolidated operating margin. Use operating income and sales revenues in billion yen from the financial summary. Show both figures and cite the PDF pages." --autonomous --mcp --mode hybrid --trace
+```
+
+![MCP hybrid search retrieves five passages and calculates Toyota's FY2026 operating margin of 7.43%, citing PDF page 6.](docs/assets/cli-trace-14a2e97.gif)
 
 Terminal replay reconstructed from a real [MCP and hybrid search run](GUIDE.md#autonomous-agent-with-mcp). The agent divided operating income of ¥3,766.2 billion by sales revenues of ¥50,684.9 billion and checked both figures against page 6 of Toyota's FY2026 financial summary. Tool call IDs are redacted. Playback timing is illustrative.
 
